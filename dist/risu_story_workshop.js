@@ -1,11 +1,12 @@
 //@name risu_story_workshop
 //@display-name 봇빌더
 //@api 3.0
-//@version 1.3.1
+//@version 1.3.2
 //@allowed-ipc dusk_atelier
 //@update-url https://raw.githubusercontent.com/magarindev-ctrl/BotBuilder/main/dist/risu_story_workshop.js
 
 /*
+Modified 2026-12-24: v1.3.2 adds the strictly read-only Host Database Reference & Clone Library (zero new runtime dependencies): pure leaf module src/db-refs.js (readDbSources with independent per-source try/catch and Haejeok singleton persona normalization, makeModuleLoreRef/makeCharacterLoreRef/makePersonaRef retaining sanitized local ancestors/rawComment outside prompt payloads, validateExternalRefs with recursive dangerous-key/byte bounds and unique monotonic refNum assignment, behavior-aware externalRefSignature, addExternalRefs dedup returning nextSeq, buildExternalRefsPayload using stable @외부참고#N tags with summaryOnly support in focus mode, clonePersonasToDraft supporting lorebook/desc/brief/preset modes), cloneModuleLorebooks wrapper in src/porting.js reusing planDraftPort (pruning empty auto-added ancestor folders), session.externalRefs/externalRefSeq wiring in src/core.js (outside FIELDS and INTEROP_DRAFT_FIELDS, snapshot round-trip, injected via composeMessages into both direct cached prefix and preset directMessages), @외부참고#N bare-token mention catalog/sanitizeExternalMentions/refNum-keyed resolver without leaking disabled or deleted content (src/mentions.js), calm-palette DB library styles (src/style.js), preset context DB persona button (src/preset-ui.js), and showDbLibraryModal / renderExternalRefsCard with promptRevision-guarded 1-step undo across draft/brief/preset, unloaded-preset destination guard, workspace-dirty guardReplace protection, focus-preserving chunk/supplement retries, source-name search entry display, pre-close limit validation preserving selections, and Haejeok active-only notice (src/ui.js).
 Modified 2026-12-24: v1.3.1 optimizes UI responsiveness without changing external features or runtime dependencies: zero-allocation structural equal() semantically matching stable(a)===stable(b) (src/core.js), incremental dirty-tab cache with BLANK_EDITABLE and in-place budget card updates with 120ms lorebook typing debounce (src/ui.js), targeted partial rendering (switchTab, setView, renderChatOnly with scroll preservation), WeakMap markdown bubble node cache, mention catalog cache, synchronous runButton fast path with 60ms delayed async spinner (src/ui.js), and CSS containment / content-visibility: auto on .message, .listitem, and .budget-card (src/style.js).
 Modified 2026-12-23: v1.3.0 ports 12 bot-creation, chat-editor, host-compatibility and calm-UI features from sibling project Risuhelper v1.3.10 (zero new runtime dependencies): pure-DOM markdown bubbles and syntax-highlighted code cards (src/markdown.js), sequential tail delete with uncommitted stash recovery bar plus inline last-user edit/resend and failed-assistant retry (src/ui.js), text/code file attachments and drag-and-drop with SVG/HTML kept strictly as text plus image lightbox (src/attachments.js), long design-conversation compaction (manual + opt-in auto, default off) with editable summary card wired into direct and preset modes (src/compaction.js), @ manuscript target autocomplete and live char counter (src/mentions.js), opt-in LLM completion notification and Web Audio chime (src/notifier.js), expanded optional character fields/CHARX round-trip including loreSettings.fullWordMatching, depth_prompt, risuai.toggles (with customModuleToggle read fallback and legacy customModuleToggle cleanup on export) and translatorNote (src/charx.js, src/core.js), bot-card static health check and orphan lorebook recovery (src/audit.js), cross-character porting preserving nested folders/V2 triggers/luaFirstTriggers (src/porting.js), host parseRisuChat CBS text preview (src/host.js), 6-fork host compatibility with dbWrite preflight, RisuNest setDatabase fallback, 4 MiB streaming response cap with idle-timeout reset, otherAx model mode and optional RisuNest da-interop IPC (//@allowed-ipc dusk_atelier, src/host.js, src/interop.js, src/core.js), and Risuhelper v1.3.10 calm light/dark palette unification (src/style.js). Hardened per Phase 1 design review and final audit (B1, M1–M9, N1–N8): atomic resend/retry with exact text payload and preserved attachments, 3-way concurrent saveHost rebase with full FIELDS deletion sync and first-save active/suspended/undo proposal rebind, shared isCandidateCompatible check, scoped regex backgroundHTML rejection, folder-independent ID-less lorebook exclusion reconciliation (never entry<->folder), opt-in maxInputChars-bounded auto-compaction with preview disclosure and safe teardown, sentinel-based ChatML delimiter isolation across globals/variables/macros, numeric DA Interop actionFor with ack result clearing, folder reuse remapping with activationPercent/enabled dedup, legacy v1.2.x OPTIONAL_FIELDS normalization on draft/candidates/undo, backgroundHTML kept in regex referenceSummary, fixed-position unclipped mention popup, conditional DOM appends, health-check prompt append, and gated send-time audio unlocking. Phase 2 fixes 5 compatibility/data-loss issues (canonical risuai.toggles export with customModuleToggle fallback read and legacy cleanup; additionalData.{creator,character_version,tag} hydration and post-conflict sync; replaceGlobalNote || postHistoryInstructions export fallback and divergence warning while keeping both UI fields; lorebook case_sensitive <-> extentions.risu_case_sensitive round-trip and porting signature; asset/emotion rename ccAssets sync plus untrusted imported local URI filter) and adds 9 bot-authoring capabilities while keeping autoCompact/summary card, completion notification/Web Audio chime, host parseRisuChat CBS preview, bias row editor, and postHistoryInstructions input intact: permanent token/lorebook budget estimator (src/tokens.js), draft-aware local CBS preview alongside preserved host preview (src/cbs-preview.js), RE2JS/BFS/decorator/budget lorebook activation simulator (src/lore-sim.js), standalone PNG (CCv2/v3 with bounded iTXt inflation), JSON card, and .risum module import/export including embedded RPack assets (src/card-io.js, src/charx.js), emotionImages/viewScreen editing and LLM visibility (src/core.js, src/ui.js), expanded description/greeting secondary LLM edits keeping translatorNote excluded from LLM context and DA Interop (src/core.js, src/mentions.js), missing lorebook activationPercent/case_sensitive and depth_prompt.role UI controls (src/ui.js), deepened static health check covering $N capture overflow, 34 upstream @@ decorators, read-only lowLevelAccess status badge and Lua API warning (src/audit.js, src/ui.js), and snapshot-based preExportCheck gate (src/audit.js, src/ui.js). Hardened per Phase 2 final audit (B1–B3, M1–M9, N1–N6): chooseCardOrModule acquires ioBusy only after replacement approval, verified 67-byte transparent fallback PNG, full additionalData conflict/staleness/explicit-clearing integrity and post-save hydration, planModuleMerge preserving conditional Lua and non-Lua triggers with skipped-field disclosure, unconditional .risum asset metadata/binary count check with parseRisumModule/persistRisumAssets split before host writes, shared assetBytes data-URL decoding and strict read errors, stripPngCardChunks on PNG import plus standalone d.assets reconstruction from sanitized ccAssets, encodeModule lowLevelAccess override, live tuple indexing/remapping on asset and emotion renames, category-aware cross-type CHARX asset lookup, independent depth_prompt depth/role/prompt diff rows, LLM caseSensitive representation and workshop secondary-field contract, greeting salvage missing-upsert guard, disjoint recursive simulator inactive set, regex quantifier-safe key splitting, aligned zero-budget live refresh, and case-insensitive URI classifiers.
 Modified 2026-11-22: v1.2.6 refinement: findJsonObjectStart now restricts single-quoted and unquoted-key object detection to top-level protocol keys (schemaVersion, task, data, plan, reply, changes, text, upsert, remove, scripts, removeScripts, variables, removeVariables, choices, regex) so plain prose containing CSS rules, {hp: 10} variable sketches, or Lua tables triggers workshop confirmPlainReply instead of JsonSyntaxError.
@@ -10579,8 +10580,548 @@ ${formatted}`;
     }
   }
 
+  // src/db-refs.js
+  var MAX_EXTERNAL_REFS = 100;
+  var MAX_EXTERNAL_REFS_BYTES = 32 * 1024 * 1024;
+  var EXTERNAL_REF_KINDS = ["moduleLore", "characterLore", "persona"];
+  var PERSONA_CLONE_MODES = ["lorebook", "desc", "brief", "preset"];
+  var VALID_KINDS = new Set(EXTERNAL_REF_KINDS);
+  var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
+  var encoder = new TextEncoder();
+  var assert = (cond, msg) => {
+    if (!cond) throw new Error(msg);
+  };
+  var utf8Bytes = (text) => encoder.encode(text).length;
+  var clone = (x) => x === void 0 ? void 0 : JSON.parse(JSON.stringify(x));
+  var makeId = () => globalThis.crypto?.randomUUID?.() ? "ext-" + globalThis.crypto.randomUUID() : "ext-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+  function checkSafeTree(value, depth = 0, state = { n: 0 }) {
+    assert(depth < 40 && ++state.n < 1e5, "\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC \uAD6C\uC870\uAC00 \uB108\uBB34 \uD07D\uB2C8\uB2E4.");
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) checkSafeTree(value[i], depth + 1, state);
+      return;
+    }
+    for (const key2 of Object.keys(value)) {
+      assert(!DANGEROUS_KEYS.has(key2), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uC678\uBD80 \uCC38\uACE0\uC790\uB8CC \uD0A4: " + key2);
+      checkSafeTree(value[key2], depth + 1, state);
+    }
+  }
+  function sanitizeLoreEntry(entry) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    if (entry.mode === "folder") {
+      return {
+        mode: "folder",
+        key: typeof entry.key === "string" ? entry.key : "",
+        comment: typeof entry.comment === "string" ? entry.comment : "",
+        content: typeof entry.content === "string" ? entry.content : "",
+        ...typeof entry.folder === "string" && entry.folder ? { folder: entry.folder } : {}
+      };
+    }
+    if (typeof entry.content !== "string") return null;
+    const out = {
+      comment: typeof entry.comment === "string" ? entry.comment : "",
+      key: typeof entry.key === "string" ? entry.key : "",
+      secondkey: typeof entry.secondkey === "string" ? entry.secondkey : "",
+      content: entry.content,
+      insertorder: Number.isFinite(entry.insertorder) ? entry.insertorder : 100,
+      mode: typeof entry.mode === "string" ? entry.mode : "normal",
+      alwaysActive: Boolean(entry.alwaysActive),
+      selective: Boolean(entry.selective),
+      useRegex: Boolean(entry.useRegex)
+    };
+    if (typeof entry.folder === "string" && entry.folder) out.folder = entry.folder;
+    if (Number.isFinite(entry.activationPercent)) {
+      out.activationPercent = Math.max(0, Math.min(100, entry.activationPercent));
+    }
+    if (entry.enabled === false) out.enabled = false;
+    if (entry.extentions && typeof entry.extentions === "object" && Object.hasOwn(entry.extentions, "risu_case_sensitive")) {
+      out.extentions = { risu_case_sensitive: Boolean(entry.extentions.risu_case_sensitive) };
+    }
+    return out;
+  }
+  function externalRefNum(ref, fallbackIndex = 0) {
+    return Number.isInteger(ref?.refNum) && ref.refNum >= 1 ? ref.refNum : fallbackIndex + 1;
+  }
+  function collectSanitizedAncestors(sourceLore, startFolderKey) {
+    if (!Array.isArray(sourceLore) || typeof startFolderKey !== "string" || !startFolderKey) return [];
+    const folderByKey = /* @__PURE__ */ new Map();
+    for (const entry of sourceLore) {
+      if (entry && typeof entry === "object" && entry.mode === "folder" && typeof entry.key === "string" && entry.key && !folderByKey.has(entry.key)) {
+        folderByKey.set(entry.key, entry);
+      }
+    }
+    const chain = [];
+    const visited = /* @__PURE__ */ new Set();
+    let cur = startFolderKey;
+    while (cur && folderByKey.has(cur) && !visited.has(cur) && chain.length < 20) {
+      visited.add(cur);
+      const node = folderByKey.get(cur);
+      const out = {
+        mode: "folder",
+        key: node.key,
+        comment: typeof node.comment === "string" ? node.comment : "",
+        content: ""
+      };
+      if (typeof node.folder === "string" && node.folder && node.folder !== node.key) out.folder = node.folder;
+      chain.push(out);
+      cur = typeof node.folder === "string" ? node.folder : "";
+    }
+    return chain.reverse();
+  }
+  function sanitizeAncestors(raw) {
+    if (!Array.isArray(raw) || !raw.length) return [];
+    const out = [];
+    for (const item of raw) {
+      if (out.length >= 20) break;
+      if (!item || typeof item !== "object" || Array.isArray(item) || item.mode !== "folder") continue;
+      const key2 = typeof item.key === "string" ? item.key : "";
+      if (!key2) continue;
+      const folderNode = {
+        mode: "folder",
+        key: key2,
+        comment: typeof item.comment === "string" ? item.comment : "",
+        content: ""
+      };
+      if (typeof item.folder === "string" && item.folder && item.folder !== key2) folderNode.folder = item.folder;
+      out.push(folderNode);
+    }
+    return out;
+  }
+  async function readDbSources(api2, currentTargetId = null) {
+    const result = {
+      modules: [],
+      characters: [],
+      personas: [],
+      selectedPersona: -1,
+      personaActiveOnly: false,
+      errors: {}
+    };
+    if (!api2 || typeof api2.getDatabase !== "function") {
+      const msg = "\uC774 \uD638\uC2A4\uD2B8\uC5D0\uB294 \uB370\uC774\uD130\uBCA0\uC774\uC2A4 \uC870\uD68C API(getDatabase)\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.";
+      result.errors = { modules: msg, characters: msg, personas: msg };
+      return result;
+    }
+    try {
+      const db = await api2.getDatabase(["modules"]);
+      if (!db || !Array.isArray(db.modules)) {
+        result.errors.modules = "\uC124\uCE58 \uBAA8\uB4C8 \uC870\uD68C \uAD8C\uD55C\uC774 \uD544\uC694\uD558\uAC70\uB098 \uD638\uC2A4\uD2B8\uAC00 modules \uC870\uD68C\uB97C \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.";
+      } else {
+        const seen = /* @__PURE__ */ new Set();
+        for (const raw of db.modules) {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+          if (typeof raw.id !== "string" || !raw.id.trim() || DANGEROUS_KEYS.has(raw.id) || seen.has(raw.id)) continue;
+          seen.add(raw.id);
+          const lorebook = Array.isArray(raw.lorebook) ? raw.lorebook.map(sanitizeLoreEntry).filter(Boolean) : [];
+          result.modules.push({
+            id: raw.id,
+            name: typeof raw.name === "string" && raw.name.trim() ? raw.name : raw.id,
+            namespace: typeof raw.namespace === "string" ? raw.namespace : "",
+            description: typeof raw.description === "string" ? raw.description : "",
+            lorebook
+          });
+        }
+      }
+    } catch (error) {
+      result.errors.modules = error?.message || "\uC124\uCE58 \uBAA8\uB4C8\uC744 \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.";
+    }
+    try {
+      const db = await api2.getDatabase(["characters"]);
+      if (!db || !db.characters || typeof db.characters !== "object") {
+        result.errors.characters = "\uCE90\uB9AD\uD130 \uC870\uD68C \uAD8C\uD55C\uC774 \uD544\uC694\uD558\uAC70\uB098 \uD638\uC2A4\uD2B8\uAC00 characters \uC870\uD68C\uB97C \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.";
+      } else {
+        const list = Array.isArray(db.characters) ? db.characters : Object.values(db.characters);
+        const seen = /* @__PURE__ */ new Set();
+        for (const raw of list) {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+          if (raw.type === "group" || raw.trashTime) continue;
+          if (typeof raw.chaId !== "string" || !raw.chaId.trim() || DANGEROUS_KEYS.has(raw.chaId)) continue;
+          if (raw.chaId === "\xA7temp" || raw.chaId === "\xA7playground") continue;
+          if (currentTargetId && raw.chaId === currentTargetId) continue;
+          if (seen.has(raw.chaId)) continue;
+          seen.add(raw.chaId);
+          const globalLore = Array.isArray(raw.globalLore) ? raw.globalLore.map(sanitizeLoreEntry).filter(Boolean) : [];
+          result.characters.push({
+            chaId: raw.chaId,
+            name: typeof raw.name === "string" && raw.name.trim() ? raw.name : "(\uC774\uB984 \uC5C6\uC74C)",
+            desc: typeof raw.desc === "string" ? raw.desc : "",
+            globalLore
+          });
+        }
+      }
+    } catch (error) {
+      result.errors.characters = error?.message || "\uB2E4\uB978 \uCE90\uB9AD\uD130\uB97C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.";
+    }
+    try {
+      const db = await api2.getDatabase(["personas", "selectedPersona"]);
+      if (!db || !Array.isArray(db.personas)) {
+        result.errors.personas = "\uD398\uB974\uC18C\uB098 \uC870\uD68C \uAD8C\uD55C\uC774 \uD544\uC694\uD558\uAC70\uB098 \uD638\uC2A4\uD2B8\uAC00 personas \uC870\uD68C\uB97C \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.";
+      } else {
+        if (Number.isInteger(db.selectedPersona) && db.selectedPersona >= 0) {
+          if (db.selectedPersona < db.personas.length) {
+            result.selectedPersona = db.selectedPersona;
+          } else if (db.personas.length === 1) {
+            result.selectedPersona = 0;
+            result.personaActiveOnly = true;
+          }
+        }
+        db.personas.forEach((raw, index) => {
+          if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+          const safeId = typeof raw.id === "string" && raw.id.trim() && !DANGEROUS_KEYS.has(raw.id) ? raw.id : `persona-${index}`;
+          result.personas.push({
+            id: safeId,
+            index,
+            name: typeof raw.name === "string" && raw.name.trim() ? raw.name : `\uD398\uB974\uC18C\uB098 ${index + 1}`,
+            personaPrompt: typeof raw.personaPrompt === "string" ? raw.personaPrompt : "",
+            note: typeof raw.note === "string" ? raw.note : ""
+          });
+        });
+      }
+    } catch (error) {
+      result.errors.personas = error?.message || "\uD398\uB974\uC18C\uB098\uB97C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.";
+    }
+    return result;
+  }
+  function makeLoreRef(kind, sourceId, sourceName, entry, index, sourceLore = null) {
+    assert(entry && typeof entry === "object" && entry.mode !== "folder", "\uD3F4\uB354 \uD56D\uBAA9\uC740 \uAC1C\uBCC4 \uCC38\uACE0\uC790\uB8CC\uB85C \uCD94\uAC00\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    const idx = Number.isInteger(index) ? index : -1;
+    const rawComment = typeof entry.comment === "string" ? entry.comment : "";
+    const label = String(entry.comment || entry.key || `\uB85C\uC5B4\uBD81 ${idx >= 0 ? idx + 1 : ""}`).trim() || "\uB85C\uC5B4\uBD81";
+    const ref = {
+      id: makeId(),
+      kind,
+      sourceId: String(sourceId ?? ""),
+      sourceName: String(sourceName || sourceId || (kind === "moduleLore" ? "\uBAA8\uB4C8" : "\uCE90\uB9AD\uD130")),
+      entryIndex: idx,
+      label,
+      rawComment,
+      key: String(entry.key ?? ""),
+      secondkey: String(entry.secondkey ?? ""),
+      content: String(entry.content ?? ""),
+      mode: typeof entry.mode === "string" ? entry.mode : "normal",
+      alwaysActive: Boolean(entry.alwaysActive),
+      selective: Boolean(entry.selective),
+      useRegex: Boolean(entry.useRegex),
+      insertorder: Number.isFinite(entry.insertorder) ? entry.insertorder : 100,
+      enabled: true
+    };
+    if (Number.isFinite(entry.activationPercent)) {
+      ref.activationPercent = Math.max(0, Math.min(100, entry.activationPercent));
+    }
+    if (entry.enabled === false) ref.sourceEnabled = false;
+    if (entry.extentions && typeof entry.extentions === "object" && Object.hasOwn(entry.extentions, "risu_case_sensitive")) {
+      ref.caseSensitive = Boolean(entry.extentions.risu_case_sensitive);
+    }
+    if (typeof entry.folder === "string" && entry.folder) {
+      const ancestors = collectSanitizedAncestors(sourceLore, entry.folder);
+      if (ancestors.length > 0) {
+        ref.folder = entry.folder;
+        ref.ancestors = ancestors;
+      }
+    }
+    return ref;
+  }
+  function makeModuleLoreRef(module, entry, index) {
+    return makeLoreRef("moduleLore", module?.id, module?.name || module?.id, entry, index, module?.lorebook);
+  }
+  function makeCharacterLoreRef(character, entry, index) {
+    return makeLoreRef("characterLore", character?.chaId, character?.name || character?.chaId, entry, index, character?.globalLore);
+  }
+  function makePersonaRef(persona, index) {
+    assert(persona && typeof persona === "object", "\uD398\uB974\uC18C\uB098 \uAC1D\uCCB4\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    const idx = Number.isInteger(index) ? index : Number.isInteger(persona.index) ? persona.index : -1;
+    const name = String(persona.name || `\uD398\uB974\uC18C\uB098 ${idx >= 0 ? idx + 1 : ""}`).trim() || "\uD398\uB974\uC18C\uB098";
+    return {
+      id: makeId(),
+      kind: "persona",
+      sourceId: String(persona.id ?? (idx >= 0 ? `persona-${idx}` : "persona")),
+      sourceName: name,
+      entryIndex: idx,
+      label: name,
+      content: String(persona.personaPrompt ?? ""),
+      note: String(persona.note ?? ""),
+      enabled: true
+    };
+  }
+  function validateExternalRefs(raw) {
+    if (raw === void 0 || raw === null) return [];
+    assert(Array.isArray(raw), "\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC\uB294 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+    assert(raw.length <= MAX_EXTERNAL_REFS, `\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC\uB294 \uCD5C\uB300 ${MAX_EXTERNAL_REFS}\uAC1C\uAE4C\uC9C0 \uBCF4\uAD00\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.`);
+    checkSafeTree(raw);
+    const seenIds = /* @__PURE__ */ new Set();
+    const usedNums = /* @__PURE__ */ new Set();
+    let nextFreeNum = 1;
+    const takeNum = (candidate) => {
+      if (Number.isInteger(candidate) && candidate >= 1 && !usedNums.has(candidate)) {
+        usedNums.add(candidate);
+        return candidate;
+      }
+      while (usedNums.has(nextFreeNum)) nextFreeNum++;
+      usedNums.add(nextFreeNum);
+      return nextFreeNum;
+    };
+    const out = [];
+    for (const item of raw) {
+      assert(item && typeof item === "object" && !Array.isArray(item), "\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC \uD56D\uBAA9 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert(VALID_KINDS.has(item.kind), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC678\uBD80 \uCC38\uACE0\uC790\uB8CC \uC720\uD615\uC785\uB2C8\uB2E4: " + String(item.kind));
+      assert(typeof item.content === "string", "\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC \uBCF8\uBB38\uC740 \uBB38\uC790\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+      let id = typeof item.id === "string" && item.id.trim() && !DANGEROUS_KEYS.has(item.id) ? item.id : makeId();
+      while (seenIds.has(id)) id = makeId();
+      seenIds.add(id);
+      const refNum = takeNum(item.refNum);
+      if (item.kind === "persona") {
+        const sourceName = String(item.sourceName ?? item.label ?? "\uD398\uB974\uC18C\uB098");
+        out.push({
+          id,
+          refNum,
+          kind: "persona",
+          sourceId: String(item.sourceId ?? ""),
+          sourceName,
+          entryIndex: Number.isInteger(item.entryIndex) ? item.entryIndex : -1,
+          label: String(item.label ?? sourceName),
+          content: item.content,
+          note: typeof item.note === "string" ? item.note : "",
+          enabled: item.enabled !== false
+        });
+      } else {
+        const normalized = {
+          id,
+          refNum,
+          kind: item.kind,
+          sourceId: String(item.sourceId ?? ""),
+          sourceName: String(item.sourceName ?? (item.kind === "moduleLore" ? "\uBAA8\uB4C8" : "\uCE90\uB9AD\uD130")),
+          entryIndex: Number.isInteger(item.entryIndex) ? item.entryIndex : -1,
+          label: String(item.label ?? "\uB85C\uC5B4\uBD81"),
+          key: typeof item.key === "string" ? item.key : "",
+          secondkey: typeof item.secondkey === "string" ? item.secondkey : "",
+          content: item.content,
+          mode: typeof item.mode === "string" ? item.mode : "normal",
+          alwaysActive: Boolean(item.alwaysActive),
+          selective: Boolean(item.selective),
+          useRegex: Boolean(item.useRegex),
+          insertorder: Number.isFinite(item.insertorder) ? item.insertorder : 100,
+          enabled: item.enabled !== false
+        };
+        if (typeof item.rawComment === "string") normalized.rawComment = item.rawComment;
+        if (Number.isFinite(item.activationPercent)) {
+          normalized.activationPercent = Math.max(0, Math.min(100, item.activationPercent));
+        }
+        if (item.sourceEnabled === false) normalized.sourceEnabled = false;
+        if (typeof item.caseSensitive === "boolean") normalized.caseSensitive = item.caseSensitive;
+        const ancestors = sanitizeAncestors(item.ancestors);
+        if (typeof item.folder === "string" && item.folder && ancestors.length > 0) {
+          normalized.folder = item.folder;
+          normalized.ancestors = ancestors;
+        }
+        out.push(normalized);
+      }
+    }
+    assert(utf8Bytes(JSON.stringify(out)) <= MAX_EXTERNAL_REFS_BYTES, "\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC \uD06C\uAE30\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    return out;
+  }
+  function externalRefSignature(ref) {
+    if (!ref || typeof ref !== "object") return "";
+    if (ref.kind === "persona") {
+      return JSON.stringify([ref.kind, ref.sourceId ?? "", ref.sourceName ?? "", ref.content ?? "", ref.note ?? ""]);
+    }
+    return JSON.stringify([
+      ref.kind,
+      ref.sourceId ?? "",
+      ref.entryIndex ?? -1,
+      Object.hasOwn(ref, "rawComment") ? ref.rawComment : ref.label ?? "",
+      ref.key ?? "",
+      ref.secondkey ?? "",
+      ref.content ?? "",
+      ref.mode ?? "normal",
+      Boolean(ref.alwaysActive),
+      Boolean(ref.selective),
+      Boolean(ref.useRegex),
+      Number.isFinite(ref.insertorder) ? ref.insertorder : 100,
+      ref.activationPercent ?? null,
+      ref.sourceEnabled !== false,
+      Boolean(ref.caseSensitive),
+      ref.folder ?? ""
+    ]);
+  }
+  function addExternalRefs(existing, incoming, startSeq = 1) {
+    const base = validateExternalRefs(existing ?? []);
+    const addList = validateExternalRefs(incoming ?? []);
+    let seq = Math.max(Number.isInteger(startSeq) && startSeq >= 1 ? startSeq : 1, ...base.map((r, i) => externalRefNum(r, i) + 1));
+    const seen = new Set(base.map(externalRefSignature));
+    const refs = clone(base);
+    let addedCount = 0;
+    let skippedCount = 0;
+    for (const item of addList) {
+      const sig = externalRefSignature(item);
+      if (seen.has(sig)) {
+        skippedCount++;
+        continue;
+      }
+      assert(refs.length < MAX_EXTERNAL_REFS, `\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC\uB294 \uCD5C\uB300 ${MAX_EXTERNAL_REFS}\uAC1C\uAE4C\uC9C0 \uCD94\uAC00\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.`);
+      const copy = clone(item);
+      copy.refNum = seq++;
+      refs.push(copy);
+      seen.add(sig);
+      addedCount++;
+    }
+    assert(utf8Bytes(JSON.stringify(refs)) <= MAX_EXTERNAL_REFS_BYTES, "\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC \uD06C\uAE30\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    return { refs, addedCount, skippedCount, nextSeq: seq };
+  }
+  function buildExternalRefsPayload(refs, { summaryOnly = false } = {}) {
+    if (!Array.isArray(refs) || !refs.length) return null;
+    const moduleLorebooks = [];
+    const characterLorebooks = [];
+    const personas = [];
+    refs.forEach((r, idx) => {
+      if (!r || typeof r !== "object" || r.enabled === false) return;
+      const refTag = `@\uC678\uBD80\uCC38\uACE0#${externalRefNum(r, idx)}`;
+      if (summaryOnly) {
+        const slim = {
+          ref: refTag,
+          sourceName: r.sourceName,
+          label: r.label,
+          ...r.kind !== "persona" && r.key ? { key: r.key } : {},
+          chars: (r.content ?? "").length,
+          ...r.kind === "persona" && r.note ? { noteChars: r.note.length } : {},
+          omitted: true
+        };
+        if (r.kind === "moduleLore") moduleLorebooks.push(slim);
+        else if (r.kind === "characterLore") characterLorebooks.push(slim);
+        else if (r.kind === "persona") personas.push(slim);
+        return;
+      }
+      if (r.kind === "moduleLore" || r.kind === "characterLore") {
+        const item = {
+          ref: refTag,
+          sourceName: r.sourceName,
+          label: r.label,
+          ...r.key ? { key: r.key } : {},
+          ...r.secondkey ? { secondkey: r.secondkey } : {},
+          content: r.content,
+          ...r.mode && r.mode !== "normal" ? { mode: r.mode } : {},
+          ...r.alwaysActive ? { alwaysActive: true } : {},
+          ...r.selective ? { selective: true } : {},
+          ...r.useRegex ? { useRegex: true } : {},
+          ...r.caseSensitive ? { caseSensitive: true } : {},
+          ...Number.isFinite(r.activationPercent) ? { activationPercent: r.activationPercent } : {}
+        };
+        if (r.kind === "moduleLore") moduleLorebooks.push(item);
+        else characterLorebooks.push(item);
+      } else if (r.kind === "persona") {
+        personas.push({
+          ref: refTag,
+          name: r.sourceName,
+          prompt: r.content,
+          ...r.note ? { note: r.note } : {}
+        });
+      }
+    });
+    if (!moduleLorebooks.length && !characterLorebooks.length && !personas.length) return null;
+    const note = "\uC678\uBD80 DB \uCC38\uACE0\uC790\uB8CC(\uC77D\uAE30 \uC804\uC6A9)\uB2E4. \uC6D0\uACE0 \uC218\uC815\uC548\uC758 ref(l0, r0 \uB4F1) \uB300\uC0C1\uC774 \uC544\uB2C8\uBA70 \uC9C1\uC811 \uC218\uC815\xB7\uC0AD\uC81C\uB97C \uC81C\uC548\uD558\uC9C0 \uB9C8\uB77C. \uC124\uC815\xB7\uBB38\uCCB4\xB7\uC138\uACC4\uAD00 \uC77C\uAD00\uC131 \uCC38\uACE0\uC6A9\uC73C\uB85C\uB9CC \uC0AC\uC6A9\uD558\uB77C." + (summaryOnly ? " (\uAD6C\uAC04 \uC694\uC57D \uBAA8\uB4DC: \uBCF8\uBB38 \uB300\uC2E0 \uAE38\uC774\uB9CC \uC81C\uACF5\uD588\uB2E4.)" : "");
+    return { note, moduleLorebooks, characterLorebooks, personas };
+  }
+  function normalizePersonaInput(p, idx) {
+    const name = String(p?.name ?? p?.sourceName ?? p?.label ?? `\uD398\uB974\uC18C\uB098 ${idx + 1}`).trim() || `\uD398\uB974\uC18C\uB098 ${idx + 1}`;
+    const prompt = String(p?.personaPrompt ?? p?.content ?? "");
+    const note = String(p?.note ?? "");
+    const body = [prompt.trim(), note.trim() ? `[\uBA54\uBAA8]
+${note.trim()}` : ""].filter(Boolean).join("\n");
+    return { name, prompt, note, body };
+  }
+  function clonePersonasToDraft(personas, targetDraft, targetBrief = "", targetPreset = null, mode = "lorebook") {
+    assert(PERSONA_CLONE_MODES.includes(mode), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uD398\uB974\uC18C\uB098 \uBCF5\uC81C \uC704\uCE58\uC785\uB2C8\uB2E4: " + mode);
+    const list = Array.isArray(personas) ? personas.filter(Boolean).map(normalizePersonaInput) : [];
+    const draft = clone(targetDraft ?? {});
+    let brief = String(targetBrief ?? "");
+    const preset = targetPreset ? clone(targetPreset) : null;
+    let addedLoreCount = 0;
+    let skippedCount = 0;
+    let changed = false;
+    const summary = [];
+    if (!list.length) {
+      return { changed: false, draft, brief, preset, addedLoreCount: 0, skippedCount: 0, summary };
+    }
+    if (mode === "lorebook") {
+      const dstLore = Array.isArray(draft.globalLore) ? draft.globalLore : draft.globalLore = [];
+      const sigs = new Set(dstLore.filter((e) => e && e.mode !== "folder").map((e) => JSON.stringify([e.comment ?? "", e.key ?? "", e.content ?? ""])));
+      for (const p of list) {
+        const comment = `[\uD398\uB974\uC18C\uB098] ${p.name}`;
+        const sig = JSON.stringify([comment, p.name, p.body]);
+        if (sigs.has(sig)) {
+          skippedCount++;
+          continue;
+        }
+        dstLore.push({
+          comment,
+          key: p.name,
+          secondkey: "",
+          content: p.body,
+          insertorder: 100,
+          mode: "normal",
+          alwaysActive: false,
+          selective: false
+        });
+        sigs.add(sig);
+        addedLoreCount++;
+        changed = true;
+      }
+      if (addedLoreCount || skippedCount) {
+        summary.push(`\uD398\uB974\uC18C\uB098 \uB85C\uC5B4\uBD81 +${addedLoreCount}\uAC1C${skippedCount ? ` (\uC911\uBCF5 ${skippedCount}\uAC1C \uAC74\uB108\uB700)` : ""}`);
+      }
+    } else if (mode === "desc" || mode === "brief") {
+      let text = mode === "desc" ? String(draft.desc ?? "") : brief;
+      let added = 0;
+      for (const p of list) {
+        const block = `[\uD398\uB974\uC18C\uB098 \uCC38\uACE0: ${p.name}]
+${p.body}`;
+        if (text.includes(block)) {
+          skippedCount++;
+          continue;
+        }
+        text = text.trim() ? `${text}
+
+${block}` : block;
+        added++;
+        changed = true;
+      }
+      if (mode === "desc") draft.desc = text;
+      else brief = text;
+      if (added || skippedCount) {
+        const label = mode === "desc" ? "\uCE90\uB9AD\uD130 \uC124\uBA85" : "\uC81C\uC791 \uB178\uD2B8";
+        summary.push(`\uD398\uB974\uC18C\uB098 ${label} +${added}\uAC1C${skippedCount ? ` (\uC911\uBCF5 ${skippedCount}\uAC1C \uAC74\uB108\uB700)` : ""}`);
+      }
+    } else if (mode === "preset") {
+      assert(preset && preset.environment && typeof preset.environment === "object", "\uD504\uB9AC\uC14B \uD658\uACBD\uC774 \uC900\uBE44\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
+      let envPersona = String(preset.environment.persona ?? "");
+      let envUser = String(preset.environment.userName ?? "");
+      let added = 0;
+      for (const p of list) {
+        const block = p.note.trim() ? `${p.prompt.trim()}
+[\uBA54\uBAA8]
+${p.note.trim()}`.trim() : p.prompt.trim();
+        if (block && envPersona.includes(block)) {
+          skippedCount++;
+        } else if (block) {
+          envPersona = envPersona.trim() ? `${envPersona}
+
+${block}` : block;
+          added++;
+          changed = true;
+        }
+        if (p.name && (!envUser.trim() || envUser.trim() === "\uC0AC\uC6A9\uC790")) {
+          envUser = p.name;
+          changed = true;
+        }
+      }
+      preset.environment.persona = envPersona;
+      preset.environment.userName = envUser;
+      if (changed) summary.push(`\uD504\uB9AC\uC14B \uD398\uB974\uC18C\uB098 \uBC18\uC601${added ? ` (+${added}\uAC1C)` : ""}`);
+      else if (skippedCount) summary.push(`\uD504\uB9AC\uC14B \uD398\uB974\uC18C\uB098 \uC911\uBCF5 ${skippedCount}\uAC1C \uAC74\uB108\uB700`);
+    }
+    return { changed, draft, brief, preset, addedLoreCount, skippedCount, summary };
+  }
+
   // src/core.js
-  var VERSION = "1.3.1";
+  var VERSION = "1.3.2";
   var MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
   var PREFIX = "risu-character-editor:v1:";
   var OPTIONAL_FIELDS = ["nickname", "additionalText", "backgroundHTML", "depth_prompt", "customModuleToggle", "translatorNote", "loreSettings", "bias", "viewScreen"];
@@ -10588,7 +11129,7 @@ ${formatted}`;
   var INTEROP_DRAFT_FIELDS = ["name", "image", "desc", "personality", "scenario", "systemPrompt", "postHistoryInstructions", "replaceGlobalNote", "exampleMessage", "creatorNotes", "creator", "characterVersion", "tags", "firstMessage", "alternateGreetings", "globalLore", "customscript", "triggerscript", "defaultVariables", "additionalAssets", "emotionImages", "ccAssets", "nickname", "additionalText", "backgroundHTML", "depth_prompt", "customModuleToggle", "loreSettings", "bias", "viewScreen"];
   var ARRAY_FIELDS = ["globalLore", "customscript", "triggerscript", "additionalAssets", "emotionImages", "ccAssets"];
   var dangerous = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
-  var clone = (x) => x === void 0 ? void 0 : JSON.parse(JSON.stringify(x));
+  var clone2 = (x) => x === void 0 ? void 0 : JSON.parse(JSON.stringify(x));
   function equal(a, b) {
     if (a === b) return true;
     if (a === void 0 || b === void 0) return false;
@@ -10621,43 +11162,43 @@ ${formatted}`;
   var uid = () => globalThis.crypto?.randomUUID?.() ?? "w-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
   var bytes = (text) => new TextEncoder().encode(text).length;
   var tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-  function assert(condition, message) {
+  function assert2(condition, message) {
     if (!condition) throw new Error(message);
   }
   function object(x, label) {
-    assert(x && typeof x === "object" && !Array.isArray(x), label + ": \uAC1D\uCCB4\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
-    for (const key2 of Object.keys(x)) assert(!dangerous.has(key2), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uD0A4: " + key2);
+    assert2(x && typeof x === "object" && !Array.isArray(x), label + ": \uAC1D\uCCB4\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    for (const key2 of Object.keys(x)) assert2(!dangerous.has(key2), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uD0A4: " + key2);
   }
   var isEmptyValue = (v) => v === null || v === void 0 || v === "" || Array.isArray(v) && v.length === 0 || typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0;
   function keys(x, required, optional = []) {
     object(x, "\uC751\uB2F5");
-    for (const k of required) assert(Object.hasOwn(x, k), "\uD544\uC218 \uD544\uB4DC \uB204\uB77D: " + k);
+    for (const k of required) assert2(Object.hasOwn(x, k), "\uD544\uC218 \uD544\uB4DC \uB204\uB77D: " + k);
     for (const k of Object.keys(x)) {
       if ([...required, ...optional].includes(k)) continue;
-      assert(isEmptyValue(x[k]), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uD544\uB4DC: " + k);
+      assert2(isEmptyValue(x[k]), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uD544\uB4DC: " + k);
       delete x[k];
     }
   }
   function str(x, label) {
-    assert(typeof x === "string", label + ": \uBB38\uC790\uC5F4\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    assert2(typeof x === "string", label + ": \uBB38\uC790\uC5F4\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
   }
   function array(x, label) {
-    assert(Array.isArray(x) && x.length <= 1e3, label + ": 1,000\uAC1C \uC774\uD558 \uBC30\uC5F4\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    assert2(Array.isArray(x) && x.length <= 1e3, label + ": 1,000\uAC1C \uC774\uD558 \uBC30\uC5F4\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
   }
   function editable(raw) {
     const r = {};
-    for (const f of FIELDS) if (Object.hasOwn(raw, f)) r[f] = clone(raw[f]);
+    for (const f of FIELDS) if (Object.hasOwn(raw, f)) r[f] = clone2(raw[f]);
     return r;
   }
   function withCharacterIcon(character, image) {
-    assert(typeof image === "string", "\uBD07 \uC544\uC774\uCF58 \uCC38\uC870\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(typeof image === "string", "\uBD07 \uC544\uC774\uCF58 \uCC38\uC870\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     const result = { ...character, image };
     if (Array.isArray(character.ccAssets)) result.ccAssets = character.ccAssets.filter((asset) => !(asset.type === "icon" && asset.name === "main"));
     return result;
   }
   function removeAdditionalAssets(character, selected) {
     const list = character.additionalAssets ?? [], removed = new Set(selected);
-    assert([...removed].every((entry) => list.includes(entry)), "\uC5D0\uC14B \uBAA9\uB85D\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.");
+    assert2([...removed].every((entry) => list.includes(entry)), "\uC5D0\uC14B \uBAA9\uB85D\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.");
     const additionalAssets = list.filter((entry) => !removed.has(entry));
     const removedNames = new Set([...removed].map((entry) => entry[0]));
     const keptNames = new Set(additionalAssets.map((entry) => entry[0]));
@@ -10666,14 +11207,14 @@ ${formatted}`;
     return result;
   }
   function renameAdditionalAsset(character, index, newName) {
-    const list = clone(character.additionalAssets ?? []);
-    assert(index >= 0 && index < list.length, "\uC5D0\uC14B \uD56D\uBAA9\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    const list = clone2(character.additionalAssets ?? []);
+    assert2(index >= 0 && index < list.length, "\uC5D0\uC14B \uD56D\uBAA9\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
     const oldName = list[index][0], oldPath = list[index][1];
     list[index][0] = newName;
     const result = { ...character, additionalAssets: list };
     if (Array.isArray(character.ccAssets)) {
       const stillHasOld = list.some((entry) => entry[0] === oldName);
-      result.ccAssets = clone(character.ccAssets).map((asset) => {
+      result.ccAssets = clone2(character.ccAssets).map((asset) => {
         if (asset.type === "emotion" || asset.type === "icon" && asset.name === "main") return asset;
         if (oldPath && asset.uri === oldPath && asset.name === oldName) return { ...asset, name: newName };
         if (!stillHasOld && asset.name === oldName) return { ...asset, name: newName };
@@ -10683,14 +11224,14 @@ ${formatted}`;
     return result;
   }
   function renameEmotionImage(character, index, newName) {
-    const list = clone(character.emotionImages ?? []);
-    assert(index >= 0 && index < list.length, "\uAC10\uC815 \uC774\uBBF8\uC9C0 \uD56D\uBAA9\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    const list = clone2(character.emotionImages ?? []);
+    assert2(index >= 0 && index < list.length, "\uAC10\uC815 \uC774\uBBF8\uC9C0 \uD56D\uBAA9\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
     const oldName = list[index][0], oldPath = list[index][1];
     list[index][0] = newName;
     const result = { ...character, emotionImages: list };
     if (Array.isArray(character.ccAssets)) {
       const stillHasOld = list.some((entry) => entry[0] === oldName);
-      result.ccAssets = clone(character.ccAssets).map((asset) => {
+      result.ccAssets = clone2(character.ccAssets).map((asset) => {
         if (asset.type !== "emotion") return asset;
         if (oldPath && asset.uri === oldPath && asset.name === oldName) return { ...asset, name: newName };
         if (!stillHasOld && asset.name === oldName) return { ...asset, name: newName };
@@ -10701,7 +11242,7 @@ ${formatted}`;
   }
   function removeEmotionImages(character, selected) {
     const list = character.emotionImages ?? [], removed = new Set(selected);
-    assert([...removed].every((entry) => list.includes(entry)), "\uAC10\uC815 \uC774\uBBF8\uC9C0 \uBAA9\uB85D\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.");
+    assert2([...removed].every((entry) => list.includes(entry)), "\uAC10\uC815 \uC774\uBBF8\uC9C0 \uBAA9\uB85D\uC774 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.");
     const emotionImages = list.filter((entry) => !removed.has(entry));
     const removedNames = new Set([...removed].map((entry) => entry[0]));
     const keptNames = new Set(emotionImages.map((entry) => entry[0]));
@@ -10711,12 +11252,12 @@ ${formatted}`;
   }
   function hydrateMetaFields(raw) {
     if (!raw || typeof raw !== "object") return raw;
-    const out = clone(raw);
+    const out = clone2(raw);
     const ad = out.additionalData;
     if (ad && typeof ad === "object") {
       if (Object.hasOwn(ad, "creator") && typeof ad.creator === "string") out.creator = ad.creator;
       if (Object.hasOwn(ad, "character_version") && typeof ad.character_version === "string") out.characterVersion = ad.character_version;
-      if (Object.hasOwn(ad, "tag") && Array.isArray(ad.tag)) out.tags = clone(ad.tag);
+      if (Object.hasOwn(ad, "tag") && Array.isArray(ad.tag)) out.tags = clone2(ad.tag);
     }
     return out;
   }
@@ -10724,14 +11265,14 @@ ${formatted}`;
     return { type: "character", chaId: uid(), name: "\uC774\uB984 \uC5C6\uB294 \uC774\uC57C\uAE30", desc: "", firstMessage: "", notes: "", chats: [{ id: uid(), name: "Chat 1", message: [], note: "", localLore: [] }], chatFolders: [], chatPage: 0, viewScreen: "none", bias: [], emotionImages: [], globalLore: [], loreSettings: { scanDepth: 5, tokenBudget: 99999, recursiveScanning: false, fullWordMatching: false }, sdData: [], utilityBot: false, customscript: [], triggerscript: [], exampleMessage: "", creatorNotes: "", systemPrompt: "", postHistoryInstructions: "", alternateGreetings: [], tags: [], creator: "", characterVersion: "1.0", personality: "", scenario: "", firstMsgIndex: -1, additionalText: "", defaultVariables: "", additionalAssets: [] };
   }
   function newSession() {
-    return { schemaVersion: 1, sessionId: uid(), targetId: null, revision: 0, promptRevision: 0, base: null, draft: blankCharacter(), source: null, thread: [], brief: "", kind: "character", requests: {}, selected: {}, loreIncluded: [], candidates: [], regexInput: "", tab: "overview", promptDrafts: {}, cardMeta: null };
+    return { schemaVersion: 1, sessionId: uid(), targetId: null, revision: 0, promptRevision: 0, base: null, draft: blankCharacter(), source: null, thread: [], brief: "", kind: "character", requests: {}, selected: {}, loreIncluded: [], candidates: [], regexInput: "", tab: "overview", promptDrafts: {}, cardMeta: null, externalRefs: [], externalRefSeq: 1 };
   }
   function sessionFromCharacter(raw) {
-    assert(raw && raw.chaId && (!raw.type || raw.type === "character"), "\uC77C\uBC18 \uCE90\uB9AD\uD130\uB9CC \uBD88\uB7EC\uC62C \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+    assert2(raw && raw.chaId && (!raw.type || raw.type === "character"), "\uC77C\uBC18 \uCE90\uB9AD\uD130\uB9CC \uBD88\uB7EC\uC62C \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
     const hydrated = hydrateMetaFields(raw);
     const s = newSession();
     s.targetId = hydrated.chaId;
-    s.source = clone(hydrated);
+    s.source = clone2(hydrated);
     delete s.source.chats;
     delete s.source.chatFolders;
     delete s.source.chatPage;
@@ -10743,7 +11284,7 @@ ${formatted}`;
     return s;
   }
   function snapshot(session) {
-    const s = clone(session);
+    const s = clone2(session);
     delete s.draft.chats;
     delete s.draft.chatFolders;
     delete s.draft.chatPage;
@@ -10756,19 +11297,19 @@ ${formatted}`;
   }
   function restoreSnapshot(value) {
     if (typeof value === "string") value = JSON.parse(value);
-    assert(value?.schemaVersion === 1 && value.session?.schemaVersion === 1, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC800\uC7A5\uBCF8 \uBC84\uC804\uC785\uB2C8\uB2E4.");
-    const s = clone(value.session);
-    assert(typeof s.sessionId === "string" && s.draft && Array.isArray(s.thread) && Array.isArray(s.candidates), "\uC800\uC7A5\uBCF8 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    for (const f of ARRAY_FIELDS) assert(Array.isArray(s.draft[f] ?? []), "\uC800\uC7A5\uBCF8 \uBC30\uC5F4 \uC624\uB958: " + f);
-    assert(Number.isInteger(s.revision), "\uC800\uC7A5\uBCF8 \uBC84\uC804 \uC815\uBCF4\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
-    for (const f of ["name", "desc", "firstMessage", "defaultVariables"]) assert(typeof s.draft[f] === "string", "\uC800\uC7A5\uBCF8 \uBCF8\uBB38 \uD615\uC2DD \uC624\uB958: " + f);
-    for (const l of s.draft.globalLore ?? []) assert(l && typeof l.key === "string" && typeof l.content === "string", "\uC800\uC7A5\uBCF8 \uB85C\uC5B4\uBD81 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    for (const r of s.draft.customscript ?? []) assert(r && typeof r.in === "string" && typeof r.out === "string", "\uC800\uC7A5\uBCF8 \uC815\uADDC\uC2DD \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    assert(s.thread.every((m) => ["user", "assistant"].includes(m.role) && typeof m.content === "string"), "\uC800\uC7A5\uBCF8 \uB300\uD654 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    for (const t of s.draft.triggerscript ?? []) assert(t && Array.isArray(t.effect) && Array.isArray(t.conditions) && t.effect.every((e) => e && typeof e.type === "string"), "\uC800\uC7A5\uBCF8 \uD2B8\uB9AC\uAC70 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    for (const a of s.draft.additionalAssets ?? []) assert(Array.isArray(a) && a.length >= 2 && typeof a[0] === "string" && typeof a[1] === "string", "\uC800\uC7A5\uBCF8 \uC5D0\uC14B \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    assert(s.requests && s.selected && s.promptDrafts, "\uC800\uC7A5\uBCF8 \uC791\uC5C5 \uC815\uBCF4\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
-    if (s.loreIncluded !== void 0) assert(Array.isArray(s.loreIncluded) && s.loreIncluded.every((value2) => typeof value2 === "boolean"), "\uC800\uC7A5\uBCF8 \uB85C\uC5B4\uBD81 \uD3EC\uD568 \uC124\uC815\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(value?.schemaVersion === 1 && value.session?.schemaVersion === 1, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC800\uC7A5\uBCF8 \uBC84\uC804\uC785\uB2C8\uB2E4.");
+    const s = clone2(value.session);
+    assert2(typeof s.sessionId === "string" && s.draft && Array.isArray(s.thread) && Array.isArray(s.candidates), "\uC800\uC7A5\uBCF8 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    for (const f of ARRAY_FIELDS) assert2(Array.isArray(s.draft[f] ?? []), "\uC800\uC7A5\uBCF8 \uBC30\uC5F4 \uC624\uB958: " + f);
+    assert2(Number.isInteger(s.revision), "\uC800\uC7A5\uBCF8 \uBC84\uC804 \uC815\uBCF4\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    for (const f of ["name", "desc", "firstMessage", "defaultVariables"]) assert2(typeof s.draft[f] === "string", "\uC800\uC7A5\uBCF8 \uBCF8\uBB38 \uD615\uC2DD \uC624\uB958: " + f);
+    for (const l of s.draft.globalLore ?? []) assert2(l && typeof l.key === "string" && typeof l.content === "string", "\uC800\uC7A5\uBCF8 \uB85C\uC5B4\uBD81 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    for (const r of s.draft.customscript ?? []) assert2(r && typeof r.in === "string" && typeof r.out === "string", "\uC800\uC7A5\uBCF8 \uC815\uADDC\uC2DD \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(s.thread.every((m) => ["user", "assistant"].includes(m.role) && typeof m.content === "string"), "\uC800\uC7A5\uBCF8 \uB300\uD654 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    for (const t of s.draft.triggerscript ?? []) assert2(t && Array.isArray(t.effect) && Array.isArray(t.conditions) && t.effect.every((e) => e && typeof e.type === "string"), "\uC800\uC7A5\uBCF8 \uD2B8\uB9AC\uAC70 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    for (const a of s.draft.additionalAssets ?? []) assert2(Array.isArray(a) && a.length >= 2 && typeof a[0] === "string" && typeof a[1] === "string", "\uC800\uC7A5\uBCF8 \uC5D0\uC14B \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(s.requests && s.selected && s.promptDrafts, "\uC800\uC7A5\uBCF8 \uC791\uC5C5 \uC815\uBCF4\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    if (s.loreIncluded !== void 0) assert2(Array.isArray(s.loreIncluded) && s.loreIncluded.every((value2) => typeof value2 === "boolean"), "\uC800\uC7A5\uBCF8 \uB85C\uC5B4\uBD81 \uD3EC\uD568 \uC124\uC815\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     for (const images of Object.values(s.requestImages ?? {})) validateRequestImages(images);
     for (const files of Object.values(s.requestFiles ?? {})) validateRequestFiles(files);
     for (const message of s.thread) {
@@ -10776,10 +11317,13 @@ ${formatted}`;
       if (message.files) validateRequestFiles(message.files);
     }
     if (s.compaction !== void 0 && s.compaction !== null) s.compaction = normalizeCompaction(s.compaction, s.thread.length);
+    s.externalRefs = validateExternalRefs(s.externalRefs);
+    const maxExtNum = s.externalRefs.reduce((m, r, i) => Math.max(m, Number.isInteger(r.refNum) ? r.refNum : i + 1), 0);
+    s.externalRefSeq = Number.isInteger(s.externalRefSeq) && s.externalRefSeq > maxExtNum ? s.externalRefSeq : maxExtNum + 1;
     if (s.deletedTailStash !== void 0) {
-      assert(Array.isArray(s.deletedTailStash), "\uC800\uC7A5\uBCF8 \uC0AD\uC81C \uBCF5\uAD6C \uAE30\uB85D \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(Array.isArray(s.deletedTailStash), "\uC800\uC7A5\uBCF8 \uC0AD\uC81C \uBCF5\uAD6C \uAE30\uB85D \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       for (const item of s.deletedTailStash) {
-        assert(item?.msg && ["user", "assistant"].includes(item.msg.role) && typeof item.msg.content === "string", "\uC800\uC7A5\uBCF8 \uC0AD\uC81C \uBCF5\uAD6C \uBA54\uC2DC\uC9C0 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+        assert2(item?.msg && ["user", "assistant"].includes(item.msg.role) && typeof item.msg.content === "string", "\uC800\uC7A5\uBCF8 \uC0AD\uC81C \uBCF5\uAD6C \uBA54\uC2DC\uC9C0 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
         if (item.msg.images) validateRequestImages(item.msg.images);
         if (item.msg.files) validateRequestFiles(item.msg.files);
       }
@@ -10798,13 +11342,13 @@ ${formatted}`;
       for (const c of s.candidates) if (!c.status && c.before) normalizeLegacyDraft(c.before);
       if (s.undo?.before) normalizeLegacyDraft(s.undo.before);
       for (const key2 of OPTIONAL_FIELDS) {
-        if (!Object.hasOwn(s.base, key2) && s.source && Object.hasOwn(s.source, key2)) s.base[key2] = clone(s.source[key2]);
+        if (!Object.hasOwn(s.base, key2) && s.source && Object.hasOwn(s.source, key2)) s.base[key2] = clone2(s.source[key2]);
       }
     }
     if (!Number.isInteger(s.revisionSeq) || s.revisionSeq < s.revision) s.revisionSeq = s.revision;
     s.loreIncluded = loreSelection(s);
     for (const c of s.candidates) if (!c.status) {
-      assert(c.before && (c.packet || Array.isArray(c.packets) && c.packets.length), "\uC800\uC7A5\uBCF8 \uC81C\uC548 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(c.before && (c.packet || Array.isArray(c.packets) && c.packets.length), "\uC800\uC7A5\uBCF8 \uC81C\uC548 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       let draft = c.before;
       for (const p of candidatePackets(c)) {
         validatePacketVersion(p);
@@ -11090,10 +11634,10 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     return !!c && !c.status && !c.invalidated && !c.suspended && (c.sessionId === void 0 || c.sessionId === session.sessionId) && (c.targetId === void 0 || c.targetId === session.targetId) && (c.revision === void 0 || c.revision === session.revision) && (c.promptRevision === void 0 || c.promptRevision === session.promptRevision) && (c.draftGen === void 0 || c.draftGen === (session.draftGen ?? 0)) && (!c.before || equal(editable(c.before), editable(session.draft)));
   }
   function composeMessages(session, task, request, prompt, options = {}) {
-    assert(TASKS[task], "\uC54C \uC218 \uC5C6\uB294 \uC694\uCCAD\uC785\uB2C8\uB2E4.");
+    assert2(TASKS[task], "\uC54C \uC218 \uC5C6\uB294 \uC694\uCCAD\uC785\uB2C8\uB2E4.");
     str(prompt.system, "\uC2DC\uC2A4\uD15C \uD504\uB86C\uD504\uD2B8");
     str(prompt.user, "\uC0AC\uC6A9\uC790 \uD504\uB86C\uD504\uD2B8");
-    for (const slot of ["TASK_NAME", "CURRENT_DRAFT", "USER_REQUEST", "REFERENCE_CONTEXT", "OUTPUT_FORMAT"]) assert(prompt.user.includes("<<" + slot + ">>"), "\uD504\uB86C\uD504\uD2B8 \uCE58\uD658 \uC790\uB9AC \uB204\uB77D: " + slot);
+    for (const slot of ["TASK_NAME", "CURRENT_DRAFT", "USER_REQUEST", "REFERENCE_CONTEXT", "OUTPUT_FORMAT"]) assert2(prompt.user.includes("<<" + slot + ">>"), "\uD504\uB86C\uD504\uD2B8 \uCE58\uD658 \uC790\uB9AC \uB204\uB77D: " + slot);
     const context = contextOf(session.draft);
     context.lorebook = requestLorebook(session);
     const regexRef = context.backgroundHTML !== void 0 ? { rules: context.regex, backgroundHTML: context.backgroundHTML } : context.regex;
@@ -11108,7 +11652,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     const summary = options.draftSummary === true && task === "workshop" && !focus;
     const refSummary = options.referenceSummary === true && task !== "workshop" && !focus;
     const current = summary ? draftSummary(session, context) : focus ? focusContext(task, context, refs[task], focus) : task === "workshop" ? context : refs[task];
-    const character = focus ? focusContext("workshop", context, null, focus) : refSummary ? referenceSummaryContext(context) : clone(context);
+    const character = focus ? focusContext("workshop", context, null, focus) : refSummary ? referenceSummaryContext(context) : clone2(context);
     const values = { TASK_NAME: TASKS[task].label, CURRENT_DRAFT: JSON.stringify(current), USER_REQUEST: request, REFERENCE_CONTEXT: JSON.stringify({ project: session.kind, brief: session.brief, character, conversation: recentConversation(session.thread, historyOptions(options).historyTurns, options.compaction ?? session.compaction), compatibility: compatibilityNote(task) }), OUTPUT_FORMAT: formatFor(task, session, { ...options, includeContract: false }) };
     const reference = JSON.parse(values.REFERENCE_CONTEXT);
     if (task === "workshop") {
@@ -11131,6 +11675,8 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     const pendingProposalNote = "\uBBF8\uC801\uC6A9 \uC81C\uC548\uC774\uB2E4. \uD604\uC7AC \uC6D0\uACE0\uC640 \uAD6C\uBD84\uD558\uACE0, \uC0C8 \uC218\uC815\uC548\uC758 \uCC38\uC870\uB294 \uD604\uC7AC \uC6D0\uACE0 \uAE30\uC900\uC73C\uB85C \uC791\uC131\uD558\uB77C.";
     const totalLore = (session.draft.globalLore ?? []).filter((entry) => !isLoreFolder(entry)).length;
     reference.lorebookSelection = { included: context.lorebook.length, total: totalLore, ...context.lorebook.length < totalLore || task === "lorebook" || task === "workshop" ? { note: "\uD604\uC7AC \uC6D0\uACE0\uC758 \uB85C\uC5B4\uBD81\uC740 \uCCB4\uD06C\uD55C \uD56D\uBAA9\uB9CC \uC81C\uACF5\uD588\uB2E4. ref\uB294 \uC6D0\uBCF8 \uC778\uB371\uC2A4\uC774\uBA70 \uBE60\uC9C4 \uBC88\uD638\uB97C \uC7AC\uC815\uB82C\uD558\uAC70\uB098 \uB204\uB77D \uD56D\uBAA9\uC744 \uCD94\uCE21\uD574 \uC218\uC815\xB7\uC0AD\uC81C\uD558\uC9C0 \uB9C8\uB77C. \uC774\uC804 \uB300\uD654\uC5D0 \uB0A8\uC544 \uC788\uB294 \uC790\uB8CC\uB294 \uD604\uC7AC \uD3EC\uD568 \uC0C1\uD0DC\uB97C \uC758\uBBF8\uD558\uC9C0 \uC54A\uB294\uB2E4." } : {} };
+    const externalReferences = buildExternalRefsPayload(session.externalRefs, { summaryOnly: Boolean(focus) });
+    if (externalReferences) reference.externalReferences = externalReferences;
     if (prompt.user.includes("<<CONVERSATION>>")) {
       values.CONVERSATION = JSON.stringify(reference.conversation);
       delete reference.conversation;
@@ -11162,13 +11708,13 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     keys(entry, [], type === "lore" ? LORE_KEYS : REGEX_KEYS);
     const strings = type === "lore" ? ["comment", "key", "secondkey", "content"] : ["comment", "in", "out", "flag", "type"];
     for (const k of strings) if (k in entry) str(entry[k], k);
-    for (const k of ["alwaysActive", "selective", "useRegex", "ableFlag", "caseSensitive"]) if (k in entry) assert(typeof entry[k] === "boolean", k + ": \uBD88\uB9AC\uC5B8\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
-    if ("mode" in entry) assert(["multiple", "constant", "normal", "child"].includes(entry.mode), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uB85C\uC5B4\uBD81 \uBAA8\uB4DC\uC785\uB2C8\uB2E4.");
-    if ("insertorder" in entry) assert(Number.isFinite(entry.insertorder), "\uC0BD\uC785 \uC21C\uC11C\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    if ("activationPercent" in entry) assert(Number.isFinite(entry.activationPercent) && entry.activationPercent >= 0 && entry.activationPercent <= 100, "\uD65C\uC131\uD654 \uD655\uB960\uC740 0~100\uC785\uB2C8\uB2E4.");
-    if ("type" in entry) assert(["editinput", "editoutput", "editprocess", "editdisplay"].includes(entry.type), "\uC815\uADDC\uC2DD \uC801\uC6A9 \uC720\uD615\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    if (type === "regex" && "in" in entry) assert(!/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(entry.in), "\uC815\uADDC\uC2DD \uD328\uD134(in)\uC5D0 \uC81C\uC5B4\uBB38\uC790\uAC00 \uD3EC\uD568\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4. \\b\xB7\\f \uAC19\uC740 \uC5ED\uC2AC\uB798\uC2DC\uB294 JSON \uBB38\uC790\uC5F4\uC5D0\uC11C \\\\b\xB7\\\\f\uB85C \uC774\uC2A4\uCF00\uC774\uD504\uD558\uAC70\uB098 <<<\uBE14\uB85D>>>\uC73C\uB85C \uBCF4\uB0B4\uC138\uC694.");
-    if (isNew) for (const k of type === "lore" ? ["key", "content"] : ["in", "out", "type"]) assert(k in entry, "\uC0C8 \uD56D\uBAA9 \uD544\uC218 \uAC12 \uB204\uB77D: " + k);
+    for (const k of ["alwaysActive", "selective", "useRegex", "ableFlag", "caseSensitive"]) if (k in entry) assert2(typeof entry[k] === "boolean", k + ": \uBD88\uB9AC\uC5B8\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    if ("mode" in entry) assert2(["multiple", "constant", "normal", "child"].includes(entry.mode), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uB85C\uC5B4\uBD81 \uBAA8\uB4DC\uC785\uB2C8\uB2E4.");
+    if ("insertorder" in entry) assert2(Number.isFinite(entry.insertorder), "\uC0BD\uC785 \uC21C\uC11C\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    if ("activationPercent" in entry) assert2(Number.isFinite(entry.activationPercent) && entry.activationPercent >= 0 && entry.activationPercent <= 100, "\uD65C\uC131\uD654 \uD655\uB960\uC740 0~100\uC785\uB2C8\uB2E4.");
+    if ("type" in entry) assert2(["editinput", "editoutput", "editprocess", "editdisplay"].includes(entry.type), "\uC815\uADDC\uC2DD \uC801\uC6A9 \uC720\uD615\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    if (type === "regex" && "in" in entry) assert2(!/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(entry.in), "\uC815\uADDC\uC2DD \uD328\uD134(in)\uC5D0 \uC81C\uC5B4\uBB38\uC790\uAC00 \uD3EC\uD568\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4. \\b\xB7\\f \uAC19\uC740 \uC5ED\uC2AC\uB798\uC2DC\uB294 JSON \uBB38\uC790\uC5F4\uC5D0\uC11C \\\\b\xB7\\\\f\uB85C \uC774\uC2A4\uCF00\uC774\uD504\uD558\uAC70\uB098 <<<\uBE14\uB85D>>>\uC73C\uB85C \uBCF4\uB0B4\uC138\uC694.");
+    if (isNew) for (const k of type === "lore" ? ["key", "content"] : ["in", "out", "type"]) assert2(k in entry, "\uC0C8 \uD56D\uBAA9 \uD544\uC218 \uAC12 \uB204\uB77D: " + k);
   }
   function updates(list, field, prefix, draft, remove = []) {
     array(list, "\uC218\uC815 \uBAA9\uB85D");
@@ -11177,33 +11723,33 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     const valid = (ref) => typeof ref === "string" && new RegExp("^" + prefix + "(0|[1-9][0-9]*)$").test(ref) && Number(ref.slice(1)) < count;
     for (const item of list) {
       keys(item, ["ref", field === "globalLore" ? "entry" : "rule"]);
-      assert(item.ref === null || valid(item.ref), "\uD604\uC7AC \uC6D0\uACE0\uC5D0 \uC5C6\uB294 \uD56D\uBAA9 \uCC38\uC870\uC785\uB2C8\uB2E4.");
+      assert2(item.ref === null || valid(item.ref), "\uD604\uC7AC \uC6D0\uACE0\uC5D0 \uC5C6\uB294 \uD56D\uBAA9 \uCC38\uC870\uC785\uB2C8\uB2E4.");
       if (item.ref !== null) {
-        assert(!used.has(item.ref), "\uC911\uBCF5 \uC218\uC815 \uCC38\uC870\uC785\uB2C8\uB2E4.");
+        assert2(!used.has(item.ref), "\uC911\uBCF5 \uC218\uC815 \uCC38\uC870\uC785\uB2C8\uB2E4.");
         used.add(item.ref);
       }
       validateEntry(item.entry ?? item.rule, field === "globalLore" ? "lore" : "regex", item.ref === null);
     }
     for (const ref of remove) {
-      assert(valid(ref) && !used.has(ref), "\uC0AD\uC81C \uCC38\uC870\uAC00 \uC911\uBCF5\uB418\uAC70\uB098 \uC720\uD6A8\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(valid(ref) && !used.has(ref), "\uC0AD\uC81C \uCC38\uC870\uAC00 \uC911\uBCF5\uB418\uAC70\uB098 \uC720\uD6A8\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       used.add(ref);
     }
   }
   function variableString(key2, value) {
-    assert(typeof value === "string", "\uBCC0\uC218 " + key2 + ": \uAC12\uC740 \uD55C \uC904 \uBB38\uC790\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4. \uAC1D\uCCB4\xB7\uBC30\uC5F4\xB7\uC22B\uC790\uB294 \uB123\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uAD6C\uC870\uD654\uB41C \uAC12\uC740 partner1_name, partner1_state\uCC98\uB7FC \uBCC0\uC218\uB97C \uB098\uB204\uC138\uC694.");
+    assert2(typeof value === "string", "\uBCC0\uC218 " + key2 + ": \uAC12\uC740 \uD55C \uC904 \uBB38\uC790\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4. \uAC1D\uCCB4\xB7\uBC30\uC5F4\xB7\uC22B\uC790\uB294 \uB123\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uAD6C\uC870\uD654\uB41C \uAC12\uC740 partner1_name, partner1_state\uCC98\uB7FC \uBCC0\uC218\uB97C \uB098\uB204\uC138\uC694.");
   }
   function variables(data, draft) {
     object(data.variables, "\uBCC0\uC218");
     array(data.removeVariables, "\uC0AD\uC81C\uD560 \uBCC0\uC218");
     const old = parseVariables(draft.defaultVariables ?? "");
     for (const [key2, val] of Object.entries(data.variables)) {
-      assert(/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key2) && !dangerous.has(key2), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uBCC0\uC218\uBA85: " + key2);
+      assert2(/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key2) && !dangerous.has(key2), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uBCC0\uC218\uBA85: " + key2);
       variableString(key2, val);
-      assert(val.length > 0 && !/[=\r\n]/.test(val), "\uCD08\uAE30 \uBCC0\uC218 \uAC12\uC5D0\uB294 \uB4F1\uD638\xB7\uC904\uBC14\uAFC8\xB7\uBE48 \uAC12\uC744 \uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(val.length > 0 && !/[=\r\n]/.test(val), "\uCD08\uAE30 \uBCC0\uC218 \uAC12\uC5D0\uB294 \uB4F1\uD638\xB7\uC904\uBC14\uAFC8\xB7\uBE48 \uAC12\uC744 \uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
     }
     const seen = /* @__PURE__ */ new Set();
     for (const key2 of data.removeVariables) {
-      assert(typeof key2 === "string" && Object.hasOwn(old, key2) && !Object.hasOwn(data.variables, key2) && !seen.has(key2), "\uC0AD\uC81C\uD560 \uBCC0\uC218\uAC00 \uC5C6\uAC70\uB098 \uC911\uBCF5\uB429\uB2C8\uB2E4.");
+      assert2(typeof key2 === "string" && Object.hasOwn(old, key2) && !Object.hasOwn(data.variables, key2) && !seen.has(key2), "\uC0AD\uC81C\uD560 \uBCC0\uC218\uAC00 \uC5C6\uAC70\uB098 \uC911\uBCF5\uB429\uB2C8\uB2E4.");
       seen.add(key2);
     }
   }
@@ -11215,23 +11761,23 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
       keys(script, ["ref", "comment", "code"]);
       str(script.comment, "Lua \uC124\uBA85");
       str(script.code, "Lua \uCF54\uB4DC");
-      assert(script.ref === null || refs.has(script.ref), "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 Lua \uCC38\uC870\uC785\uB2C8\uB2E4.");
+      assert2(script.ref === null || refs.has(script.ref), "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 Lua \uCC38\uC870\uC785\uB2C8\uB2E4.");
       if (script.ref !== null) {
-        assert(!seen.has(script.ref), "\uC911\uBCF5 Lua \uCC38\uC870\uC785\uB2C8\uB2E4.");
+        assert2(!seen.has(script.ref), "\uC911\uBCF5 Lua \uCC38\uC870\uC785\uB2C8\uB2E4.");
         seen.add(script.ref);
       }
     }
     for (const ref of remove) {
-      assert(refs.has(ref) && !seen.has(ref), "\uC0AD\uC81C\uD560 Lua\uAC00 \uC5C6\uAC70\uB098 \uC911\uBCF5\uB429\uB2C8\uB2E4.");
+      assert2(refs.has(ref) && !seen.has(ref), "\uC0AD\uC81C\uD560 Lua\uAC00 \uC5C6\uAC70\uB098 \uC911\uBCF5\uB429\uB2C8\uB2E4.");
       seen.add(ref);
     }
   }
   var TEXT_ENTRY_FIELDS = { lore: ["comment", "key", "secondkey", "content"], regex: ["comment", "in", "out"] };
   function referencedEntry(draft, field, ref, prefix) {
     if (ref === null) return null;
-    assert(typeof ref === "string" && new RegExp("^" + prefix + "(0|[1-9][0-9]*)$").test(ref), "\uD604\uC7AC \uC6D0\uACE0\uC5D0 \uC5C6\uB294 \uD56D\uBAA9 \uCC38\uC870\uC785\uB2C8\uB2E4.");
+    assert2(typeof ref === "string" && new RegExp("^" + prefix + "(0|[1-9][0-9]*)$").test(ref), "\uD604\uC7AC \uC6D0\uACE0\uC5D0 \uC5C6\uB294 \uD56D\uBAA9 \uCC38\uC870\uC785\uB2C8\uB2E4.");
     const entry = draft[field]?.[Number(ref.slice(1))];
-    assert(entry, "\uD604\uC7AC \uC6D0\uACE0\uC5D0 \uC5C6\uB294 \uD56D\uBAA9 \uCC38\uC870\uC785\uB2C8\uB2E4.");
+    assert2(entry, "\uD604\uC7AC \uC6D0\uACE0\uC5D0 \uC5C6\uB294 \uD56D\uBAA9 \uCC38\uC870\uC785\uB2C8\uB2E4.");
     return entry;
   }
   function materializeEntries(items, draft, type) {
@@ -11240,7 +11786,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     return items.map((item) => {
       keys(item, ["ref", payload]);
       object(item[payload], payload);
-      const prior = referencedEntry(draft, field, item.ref, prefix), result = clone(item[payload]);
+      const prior = referencedEntry(draft, field, item.ref, prefix), result = clone2(item[payload]);
       for (const key2 of TEXT_ENTRY_FIELDS[type]) if (Object.hasOwn(result, key2)) result[key2] = resolveTextValue(prior?.[key2], result[key2], `${item.ref ?? "\uC0C8 \uD56D\uBAA9"}.${key2}`, prior !== null);
       return { ref: item.ref, [payload]: result };
     });
@@ -11252,14 +11798,14 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     return items.map((item) => {
       keys(item, ["ref"], ["comment", "code"]);
       const prior = item.ref === null ? null : refs.get(item.ref);
-      assert(item.ref === null || prior, "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 Lua \uCC38\uC870\uC785\uB2C8\uB2E4.");
-      assert(Object.hasOwn(item, "comment") || Object.hasOwn(item, "code"), "Lua \uC218\uC815 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
-      if (item.ref === null) assert(Object.hasOwn(item, "comment") && Object.hasOwn(item, "code"), "\uC0C8 Lua\uB294 comment\uC640 code\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+      assert2(item.ref === null || prior, "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 Lua \uCC38\uC870\uC785\uB2C8\uB2E4.");
+      assert2(Object.hasOwn(item, "comment") || Object.hasOwn(item, "code"), "Lua \uC218\uC815 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      if (item.ref === null) assert2(Object.hasOwn(item, "comment") && Object.hasOwn(item, "code"), "\uC0C8 Lua\uB294 comment\uC640 code\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
       const result = { ref: item.ref };
       for (const key2 of ["comment", "code"]) result[key2] = Object.hasOwn(item, key2) ? resolveTextValue(prior?.[key2], item[key2], `${item.ref ?? "\uC0C8 Lua"}.${key2}`, prior != null) : prior[key2] ?? "";
       if (prior && Object.hasOwn(item, "comment")) {
         const previous = comments.get(prior.ti), patch = isTextEdit(item.comment);
-        assert(!previous || !previous.patch && !patch && previous.value === result.comment, "\uAC19\uC740 \uD2B8\uB9AC\uAC70 \uC774\uB984\uC744 \uC5EC\uB7EC Lua \uCC38\uC870\uC5D0\uC11C \uC911\uBCF5 \uC218\uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. comment\uB294 \uD55C \uCC38\uC870\uC5D0\uC11C\uB9CC \uC218\uC815\uD558\uC138\uC694.");
+        assert2(!previous || !previous.patch && !patch && previous.value === result.comment, "\uAC19\uC740 \uD2B8\uB9AC\uAC70 \uC774\uB984\uC744 \uC5EC\uB7EC Lua \uCC38\uC870\uC5D0\uC11C \uC911\uBCF5 \uC218\uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. comment\uB294 \uD55C \uCC38\uC870\uC5D0\uC11C\uB9CC \uC218\uC815\uD558\uC138\uC694.");
         comments.set(prior.ti, { value: result.comment, patch });
       }
       return result;
@@ -11280,22 +11826,22 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
       array(data.changes, "\uBCC0\uACBD \uBB36\uC74C");
       return { ...data, changes: data.changes.map((change) => {
         keys(change, ["task", "data"]);
-        assert(change.task !== "workshop", "\uC124\uACC4 \uB300\uD654\uB294 \uC911\uCCA9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+        assert2(change.task !== "workshop", "\uC124\uACC4 \uB300\uD654\uB294 \uC911\uCCA9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
         return { ...change, data: materializeData(change.task, change.data, draft) };
       }) };
     }
     if (task === "description") {
       keys(data, [], ["text", ...DESC_OPT_FIELDS]);
-      assert(Object.keys(data).length > 0, "description \uC751\uB2F5\uC5D0 \uBCC0\uACBD\uD560 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(Object.keys(data).length > 0, "description \uC751\uB2F5\uC5D0 \uBCC0\uACBD\uD560 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
       const out = {};
       if (Object.hasOwn(data, "text")) out.text = resolveTextValue(draft.desc ?? "", data.text, "description.text");
       for (const key2 of DESC_STR_FIELDS) if (Object.hasOwn(data, key2)) out[key2] = resolveTextValue(draft[key2] ?? "", data[key2], "description." + key2);
-      if (Object.hasOwn(data, "tags")) out.tags = clone(data.tags);
+      if (Object.hasOwn(data, "tags")) out.tags = clone2(data.tags);
       if (Object.hasOwn(data, "depth_prompt")) {
         object(data.depth_prompt, "depth_prompt");
         keys(data.depth_prompt, [], ["depth", "prompt", "role"]);
-        assert(Object.keys(data.depth_prompt).length > 0, "depth_prompt \uC218\uC815 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
-        const dp = clone(data.depth_prompt);
+        assert2(Object.keys(data.depth_prompt).length > 0, "depth_prompt \uC218\uC815 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+        const dp = clone2(data.depth_prompt);
         if (Object.hasOwn(dp, "prompt")) dp.prompt = resolveTextValue(draft.depth_prompt?.prompt ?? "", dp.prompt, "description.depth_prompt.prompt");
         out.depth_prompt = dp;
       }
@@ -11303,7 +11849,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     }
     if (task === "greeting") {
       keys(data, [], ["text", "alternateGreetings"]);
-      assert(Object.hasOwn(data, "text") || Object.hasOwn(data, "alternateGreetings"), "greeting \uC751\uB2F5\uC5D0 \uBCC0\uACBD\uD560 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(Object.hasOwn(data, "text") || Object.hasOwn(data, "alternateGreetings"), "greeting \uC751\uB2F5\uC5D0 \uBCC0\uACBD\uD560 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
       const out = {};
       if (Object.hasOwn(data, "text")) out.text = resolveTextValue(draft.firstMessage ?? "", data.text, "greeting.text");
       if (Object.hasOwn(data, "alternateGreetings")) {
@@ -11317,12 +11863,12 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
             keys(item, ["ref", "text"]);
             let prior = "";
             if (item.ref !== null) {
-              assert(typeof item.ref === "string" && /^g(0|[1-9][0-9]*)$/.test(item.ref) && Number(item.ref.slice(1)) < alts.length, "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 \uB300\uCCB4 \uC778\uC0AC\uB9D0 \uCC38\uC870\uC785\uB2C8\uB2E4: " + item.ref);
+              assert2(typeof item.ref === "string" && /^g(0|[1-9][0-9]*)$/.test(item.ref) && Number(item.ref.slice(1)) < alts.length, "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 \uB300\uCCB4 \uC778\uC0AC\uB9D0 \uCC38\uC870\uC785\uB2C8\uB2E4: " + item.ref);
               prior = alts[Number(item.ref.slice(1))] ?? "";
             }
             return { ref: item.ref, text: resolveTextValue(prior, item.text, (item.ref ?? "\uC0C8 \uB300\uCCB4 \uC778\uC0AC\uB9D0") + ".text", item.ref !== null) };
           }),
-          remove: clone(data.alternateGreetings.remove)
+          remove: clone2(data.alternateGreetings.remove)
         };
       }
       return out;
@@ -11348,8 +11894,8 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
   }
   function validatePacketVersion(packet) {
     if (!Object.hasOwn(packet, "schemaVersion")) return;
-    assert([1, 2].includes(packet.schemaVersion), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC751\uB2F5 \uBC84\uC804\uC785\uB2C8\uB2E4.");
-    if (packet.schemaVersion === 1) assert(!containsTextEdits(packet.data), "\uBD80\uBD84\uD3B8\uC9D1 \uC751\uB2F5\uC740 schemaVersion: 2\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    assert2([1, 2].includes(packet.schemaVersion), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC751\uB2F5 \uBC84\uC804\uC785\uB2C8\uB2E4.");
+    if (packet.schemaVersion === 1) assert2(!containsTextEdits(packet.data), "\uBD80\uBD84\uD3B8\uC9D1 \uC751\uB2F5\uC740 schemaVersion: 2\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
   }
   function validateData(task, data, draft) {
     validateResolvedData(task, materializeData(task, data, draft), draft);
@@ -11359,39 +11905,39 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
       keys(data, ["reply", "changes"]);
       str(data.reply, "\uB300\uD654 \uB2F5\uBCC0");
       array(data.changes, "\uBCC0\uACBD \uBB36\uC74C");
-      assert(data.changes.length <= 6, "\uD55C \uC81C\uC548\uC5D0\uB294 6\uAC1C \uC774\uD558 \uC791\uC5C5\uB9CC \uAC00\uB2A5\uD569\uB2C8\uB2E4.");
+      assert2(data.changes.length <= 6, "\uD55C \uC81C\uC548\uC5D0\uB294 6\uAC1C \uC774\uD558 \uC791\uC5C5\uB9CC \uAC00\uB2A5\uD569\uB2C8\uB2E4.");
       const seen = /* @__PURE__ */ new Set();
       for (const change of data.changes) {
         keys(change, ["task", "data"]);
-        assert(TASKS[change.task] && change.task !== "workshop" && !seen.has(change.task), "\uC798\uBABB\uB418\uAC70\uB098 \uC911\uBCF5\uB41C \uC791\uC5C5\uC785\uB2C8\uB2E4.");
+        assert2(TASKS[change.task] && change.task !== "workshop" && !seen.has(change.task), "\uC798\uBABB\uB418\uAC70\uB098 \uC911\uBCF5\uB41C \uC791\uC5C5\uC785\uB2C8\uB2E4.");
         seen.add(change.task);
         validateResolvedData(change.task, change.data, draft);
       }
-      assert(!(seen.has("choiceGreeting") && ["lua", "regex", "greeting"].some((x) => seen.has(x))), "\uC2DC\uC791 \uC0C1\uD669 \uBB36\uC74C\uACFC Lua\xB7\uC815\uADDC\uC2DD\xB7\uCCAB \uBA54\uC2DC\uC9C0\uB97C \uC911\uBCF5 \uC81C\uC548\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(!(seen.has("choiceGreeting") && ["lua", "regex", "greeting"].some((x) => seen.has(x))), "\uC2DC\uC791 \uC0C1\uD669 \uBB36\uC74C\uACFC Lua\xB7\uC815\uADDC\uC2DD\xB7\uCCAB \uBA54\uC2DC\uC9C0\uB97C \uC911\uBCF5 \uC81C\uC548\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
       return;
     }
     if (task === "description") {
       keys(data, [], ["text", ...DESC_OPT_FIELDS]);
-      assert(Object.keys(data).length > 0, "description \uC751\uB2F5\uC5D0 \uBCC0\uACBD\uD560 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(Object.keys(data).length > 0, "description \uC751\uB2F5\uC5D0 \uBCC0\uACBD\uD560 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
       if (Object.hasOwn(data, "text")) str(data.text, "\uBCF8\uBB38");
       for (const key2 of DESC_STR_FIELDS) if (Object.hasOwn(data, key2)) str(data[key2], key2);
       if (Object.hasOwn(data, "tags")) {
-        assert(Array.isArray(data.tags) && data.tags.length <= 200, "tags\uB294 200\uAC1C \uC774\uD558 \uBB38\uC790\uC5F4 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+        assert2(Array.isArray(data.tags) && data.tags.length <= 200, "tags\uB294 200\uAC1C \uC774\uD558 \uBB38\uC790\uC5F4 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
         for (const t of data.tags) str(t, "tags");
       }
       if (Object.hasOwn(data, "depth_prompt")) {
         object(data.depth_prompt, "depth_prompt");
         keys(data.depth_prompt, [], ["depth", "prompt", "role"]);
-        assert(Object.keys(data.depth_prompt).length > 0, "depth_prompt \uC218\uC815 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
-        if (Object.hasOwn(data.depth_prompt, "depth")) assert(Number.isInteger(data.depth_prompt.depth) && data.depth_prompt.depth >= 0 && data.depth_prompt.depth <= 100, "depth_prompt.depth\uB294 0~100 \uC815\uC218\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+        assert2(Object.keys(data.depth_prompt).length > 0, "depth_prompt \uC218\uC815 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+        if (Object.hasOwn(data.depth_prompt, "depth")) assert2(Number.isInteger(data.depth_prompt.depth) && data.depth_prompt.depth >= 0 && data.depth_prompt.depth <= 100, "depth_prompt.depth\uB294 0~100 \uC815\uC218\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
         if (Object.hasOwn(data.depth_prompt, "prompt")) str(data.depth_prompt.prompt, "depth_prompt.prompt");
-        if (Object.hasOwn(data.depth_prompt, "role")) assert(["system", "user", "assistant"].includes(data.depth_prompt.role), "depth_prompt.role\uC740 system/user/assistant\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+        if (Object.hasOwn(data.depth_prompt, "role")) assert2(["system", "user", "assistant"].includes(data.depth_prompt.role), "depth_prompt.role\uC740 system/user/assistant\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
       }
       return;
     }
     if (task === "greeting") {
       keys(data, [], ["text", "alternateGreetings"]);
-      assert(Object.hasOwn(data, "text") || Object.hasOwn(data, "alternateGreetings"), "greeting \uC751\uB2F5\uC5D0 \uBCC0\uACBD\uD560 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(Object.hasOwn(data, "text") || Object.hasOwn(data, "alternateGreetings"), "greeting \uC751\uB2F5\uC5D0 \uBCC0\uACBD\uD560 \uD544\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
       if (Object.hasOwn(data, "text")) str(data.text, "\uBCF8\uBB38");
       if (Object.hasOwn(data, "alternateGreetings")) {
         object(data.alternateGreetings, "alternateGreetings");
@@ -11401,15 +11947,15 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
         const validRef = (ref) => typeof ref === "string" && /^g(0|[1-9][0-9]*)$/.test(ref) && Number(ref.slice(1)) < alts.length;
         for (const item of data.alternateGreetings.upsert) {
           keys(item, ["ref", "text"]);
-          assert(item.ref === null || validRef(item.ref), "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 \uB300\uCCB4 \uC778\uC0AC\uB9D0 \uCC38\uC870\uC785\uB2C8\uB2E4.");
+          assert2(item.ref === null || validRef(item.ref), "\uC874\uC7AC\uD558\uC9C0 \uC54A\uB294 \uB300\uCCB4 \uC778\uC0AC\uB9D0 \uCC38\uC870\uC785\uB2C8\uB2E4.");
           if (item.ref !== null) {
-            assert(!used.has(item.ref), "\uC911\uBCF5 \uB300\uCCB4 \uC778\uC0AC\uB9D0 \uCC38\uC870\uC785\uB2C8\uB2E4.");
+            assert2(!used.has(item.ref), "\uC911\uBCF5 \uB300\uCCB4 \uC778\uC0AC\uB9D0 \uCC38\uC870\uC785\uB2C8\uB2E4.");
             used.add(item.ref);
           }
           str(item.text, "\uB300\uCCB4 \uC778\uC0AC\uB9D0 \uBCF8\uBB38");
         }
         for (const ref of data.alternateGreetings.remove) {
-          assert(validRef(ref) && !used.has(ref), "\uC0AD\uC81C\uD560 \uB300\uCCB4 \uC778\uC0AC\uB9D0 \uCC38\uC870\uAC00 \uC911\uBCF5\uB418\uAC70\uB098 \uC720\uD6A8\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+          assert2(validRef(ref) && !used.has(ref), "\uC0AD\uC81C\uD560 \uB300\uCCB4 \uC778\uC0AC\uB9D0 \uCC38\uC870\uAC00 \uC911\uBCF5\uB418\uAC70\uB098 \uC720\uD6A8\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
           used.add(ref);
         }
       }
@@ -11431,24 +11977,24 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
       keys(data, ["text", "choices", "scripts", "variables", "regex"]);
       str(data.text, "\uCCAB \uBA54\uC2DC\uC9C0");
       array(data.choices, "\uC120\uD0DD \uC0C1\uD669");
-      assert(data.choices.length > 0, "\uC2DC\uC791 \uC0C1\uD669\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(data.choices.length > 0, "\uC2DC\uC791 \uC0C1\uD669\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
       scripts(data.scripts, [], draft);
       updates(data.regex, "customscript", "r", draft);
       variables({ variables: data.variables, removeVariables: [] }, draft);
       const ids = /* @__PURE__ */ new Set(), code = data.scripts.map((s) => s.code).join("\n");
-      assert(code.includes("onButtonClick"), "\uC120\uD0DD \uB2E8\uCD94\uC758 onButtonClick\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(code.includes("onButtonClick"), "\uC120\uD0DD \uB2E8\uCD94\uC758 onButtonClick\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
       for (const c of data.choices) {
         keys(c, ["id", "label", "content"]);
         for (const k of ["id", "label", "content"]) str(c[k], k);
-        assert(/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(c.id) && !ids.has(c.id), "\uC120\uD0DD \uB2E8\uCD94 \uD0A4\uAC00 \uC911\uBCF5\uB418\uAC70\uB098 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+        assert2(/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(c.id) && !ids.has(c.id), "\uC120\uD0DD \uB2E8\uCD94 \uD0A4\uAC00 \uC911\uBCF5\uB418\uAC70\uB098 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
         ids.add(c.id);
-        assert(data.text.includes('risu-btn="' + c.id + '"') || data.text.includes("risu-btn='" + c.id + "'"), "\uCCAB \uBA54\uC2DC\uC9C0\uC5D0 \uC5F0\uACB0\uB41C \uB2E8\uCD94\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4: " + c.id);
-        assert(code.includes('"' + c.id + '"') || code.includes("'" + c.id + "'"), "Lua \uBD84\uAE30\uC5D0\uC11C \uB2E8\uCD94 \uD0A4\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: " + c.id);
-        assert(c.content.trim() && (data.text.includes(c.content) || code.includes(c.content)), "\uC120\uD0DD \uC0C1\uD669 \uBCF8\uBB38\uC774 \uBA54\uC2DC\uC9C0\uB098 Lua\uC5D0 \uC5F0\uACB0\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4: " + c.id);
+        assert2(data.text.includes('risu-btn="' + c.id + '"') || data.text.includes("risu-btn='" + c.id + "'"), "\uCCAB \uBA54\uC2DC\uC9C0\uC5D0 \uC5F0\uACB0\uB41C \uB2E8\uCD94\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4: " + c.id);
+        assert2(code.includes('"' + c.id + '"') || code.includes("'" + c.id + "'"), "Lua \uBD84\uAE30\uC5D0\uC11C \uB2E8\uCD94 \uD0A4\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: " + c.id);
+        assert2(c.content.trim() && (data.text.includes(c.content) || code.includes(c.content)), "\uC120\uD0DD \uC0C1\uD669 \uBCF8\uBB38\uC774 \uBA54\uC2DC\uC9C0\uB098 Lua\uC5D0 \uC5F0\uACB0\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4: " + c.id);
       }
       const handlers = luaEntries(draft).filter((s) => s.code.includes("onButtonClick") && !data.scripts.some((n) => n.ref === s.ref));
-      assert(!handlers.length, "\uAE30\uC874 onButtonClick\uACFC \uCDA9\uB3CC\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uAE30\uC874 \uD578\uB4E4\uB7EC\uB97C \uCC38\uC870\uD574 \uD568\uAED8 \uC218\uC815\uD558\uC138\uC694.");
-      for (const [key2, value] of Object.entries(data.variables)) assert(!(key2 in parseVariables(draft.defaultVariables ?? "")) || parseVariables(draft.defaultVariables ?? "")[key2] === value, "\uAE30\uC874 \uBCC0\uC218 \uCD08\uAE30\uAC12\uACFC \uCDA9\uB3CC\uD569\uB2C8\uB2E4: " + key2);
+      assert2(!handlers.length, "\uAE30\uC874 onButtonClick\uACFC \uCDA9\uB3CC\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uAE30\uC874 \uD578\uB4E4\uB7EC\uB97C \uCC38\uC870\uD574 \uD568\uAED8 \uC218\uC815\uD558\uC138\uC694.");
+      for (const [key2, value] of Object.entries(data.variables)) assert2(!(key2 in parseVariables(draft.defaultVariables ?? "")) || parseVariables(draft.defaultVariables ?? "")[key2] === value, "\uAE30\uC874 \uBCC0\uC218 \uCD08\uAE30\uAC12\uACFC \uCDA9\uB3CC\uD569\uB2C8\uB2E4: " + key2);
       return;
     }
     throw new Error("\uC54C \uC218 \uC5C6\uB294 \uC791\uC5C5\uC785\uB2C8\uB2E4.");
@@ -11456,11 +12002,11 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
   function validatePlan(response) {
     if (!Object.hasOwn(response, "plan")) return;
     const plan = response.plan;
-    assert(Array.isArray(plan) && plan.length >= 1 && plan.length <= CHUNK_HARD_MAX, "plan\uC740 1~" + CHUNK_HARD_MAX + "\uAC1C \uAD6C\uAC04\uC758 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+    assert2(Array.isArray(plan) && plan.length >= 1 && plan.length <= CHUNK_HARD_MAX, "plan\uC740 1~" + CHUNK_HARD_MAX + "\uAC1C \uAD6C\uAC04\uC758 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
     for (const item of plan) {
       keys(item, ["title", "instruction"]);
-      assert(typeof item.title === "string" && item.title.trim() && item.title.length <= 120, "plan.title\uC740 120\uC790 \uC774\uD558 \uBB38\uC790\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
-      assert(typeof item.instruction === "string" && item.instruction.trim() && item.instruction.length <= 2e3, "plan.instruction\uC740 2,000\uC790 \uC774\uD558 \uBB38\uC790\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+      assert2(typeof item.title === "string" && item.title.trim() && item.title.length <= 120, "plan.title\uC740 120\uC790 \uC774\uD558 \uBB38\uC790\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+      assert2(typeof item.instruction === "string" && item.instruction.trim() && item.instruction.length <= 2e3, "plan.instruction\uC740 2,000\uC790 \uC774\uD558 \uBB38\uC790\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
     }
   }
   var TruncatedResponseError = class extends Error {
@@ -11495,8 +12041,8 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     while (m = open.exec(raw)) {
       const tagStart = m.index + m[1].length;
       const name = m[2];
-      assert(BLOCK_NAME.test(name), "\uBE14\uB85D \uC774\uB984\uC740 \uC601\uBB38\xB7\uC22B\uC790\xB7_ 1~40\uC790\uC5EC\uC57C \uD569\uB2C8\uB2E4: " + name);
-      assert(!blocks.has(name), "\uBE14\uB85D \uC774\uB984\uC774 \uC911\uBCF5\uB429\uB2C8\uB2E4: <<<" + name + ">>>");
+      assert2(BLOCK_NAME.test(name), "\uBE14\uB85D \uC774\uB984\uC740 \uC601\uBB38\xB7\uC22B\uC790\xB7_ 1~40\uC790\uC5EC\uC57C \uD569\uB2C8\uB2E4: " + name);
+      assert2(!blocks.has(name), "\uBE14\uB85D \uC774\uB984\uC774 \uC911\uBCF5\uB429\uB2C8\uB2E4: <<<" + name + ">>>");
       const bodyStart = m.index + m[0].length;
       const close = new RegExp("<<<\\s*/\\s*" + name.replace(/[.-]/g, "\\$&") + "\\s*>>>", "g");
       close.lastIndex = bodyStart;
@@ -12048,12 +12594,12 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     return new JsonSyntaxError("\uC751\uB2F5\uC758 JSON \uBB38\uBC95\uC774 \uAE68\uC84C\uC2B5\uB2C8\uB2E4 \xB7 " + detail + ". \uD754\uD55C \uC6D0\uC778\uC740 \uBB38\uC790\uC5F4 \uC548\uC758 \uC774\uC2A4\uCF00\uC774\uD504\uB418\uC9C0 \uC54A\uC740 \uD070\uB530\uC634\uD45C\uC785\uB2C8\uB2E4. \uAE34 \uCF54\uB4DC\xB7\uBCF8\uBB38\uC740 <<<\uC774\uB984>>> \uBE14\uB85D\uC73C\uB85C \uBCF4\uB0B4\uBA74 \uC774\uC2A4\uCF00\uC774\uD504\uAC00 \uD544\uC694 \uC5C6\uC2B5\uB2C8\uB2E4. \uD6C4\uD589 \uC27C\uD45C\xB7\uC5EC\uBD84 \uB2EB\uB294 \uAD04\uD638\xB7\uC8FC\uC11D\xB7\uBB38\uC790\uC5F4 \uC81C\uC5B4\uBB38\uC790\xB7\uBE44\uD45C\uC900 \uC5ED\uC2AC\uB798\uC2DC\uB294 \uC790\uB3D9\uC73C\uB85C \uBCF4\uC815\uD558\uC9C0\uB9CC \uC774\uC2A4\uCF00\uC774\uD504\uB418\uC9C0 \uC54A\uC740 \uB530\uC634\uD45C \uB4F1\uC740 \uACE0\uCE58\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", detail);
   }
   async function reviewPacket(packet, draft, choose) {
-    const result = clone(packet);
+    const result = clone2(packet);
     const visit = async (task, data) => {
       if (task === "workshop") {
         array(data.changes, "\uBCC0\uACBD \uBB36\uC74C");
         for (const item of data.changes) {
-          assert(item.task !== "workshop", "\uC911\uCCA9 \uC791\uC5C5\uC740 \uD5C8\uC6A9\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+          assert2(item.task !== "workshop", "\uC911\uCCA9 \uC791\uC5C5\uC740 \uD5C8\uC6A9\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
           await visit(item.task, item.data);
         }
       } else if (task === "description") {
@@ -12092,7 +12638,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     return compactLorePacket(result, draft);
   }
   function parseResponse(raw, task, draft, review = false, options = {}) {
-    assert(typeof raw === "string" && bytes(raw) <= MAX_RESPONSE_BYTES, "\uC751\uB2F5\uC774 \uC5C6\uAC70\uB098 4MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(typeof raw === "string" && bytes(raw) <= MAX_RESPONSE_BYTES, "\uC751\uB2F5\uC774 \uC5C6\uAC70\uB098 4MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     const salvage = options.salvage === true, lenient = salvage || options.lenient === true;
     const { text, blocks, unclosed } = extractBlocks(raw, { lenient: salvage });
     const endsAtBlockEdge = /(?:>>>|\})[ \t\r\n]*$/.test(raw);
@@ -12126,11 +12672,11 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
         return out2;
       };
       keys(response2, ["schemaVersion", "task", "data"], ["plan"]);
-      assert([1, 2].includes(response2.schemaVersion) && response2.task === task, "\uC751\uB2F5 \uBC84\uC804 \uB610\uB294 \uC791\uC5C5 \uC885\uB958\uAC00 \uC694\uCCAD\uACFC \uB2E4\uB985\uB2C8\uB2E4.");
+      assert2([1, 2].includes(response2.schemaVersion) && response2.task === task, "\uC751\uB2F5 \uBC84\uC804 \uB610\uB294 \uC791\uC5C5 \uC885\uB958\uAC00 \uC694\uCCAD\uACFC \uB2E4\uB985\uB2C8\uB2E4.");
       validatePacketVersion(response2);
       validatePlan(response2);
       if (response2.data === null) {
-        assert(response2.plan?.length, "data\uAC00 null\uC774\uBA74 plan\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+        assert2(response2.plan?.length, "data\uAC00 null\uC774\uBA74 plan\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
         return finish(response2);
       }
       normalizeDataDefaults(task, response2.data, normFixes);
@@ -12166,7 +12712,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
         validationError ??= error;
         continue;
       }
-      assert(response === null, "\uC720\uD6A8\uD55C JSON \uC751\uB2F5\uC774 \uC5EC\uB7EC \uAC1C\uC785\uB2C8\uB2E4. \uD558\uB098\uC758 \uC751\uB2F5 \uAC1D\uCCB4\uB9CC \uBC18\uD658\uD574\uC57C \uD569\uB2C8\uB2E4.");
+      assert2(response === null, "\uC720\uD6A8\uD55C JSON \uC751\uB2F5\uC774 \uC5EC\uB7EC \uAC1C\uC785\uB2C8\uB2E4. \uD558\uB098\uC758 \uC751\uB2F5 \uAC1D\uCCB4\uB9CC \uBC18\uD658\uD574\uC57C \uD569\uB2C8\uB2E4.");
       response = candidate;
     }
     if (response !== null) return response;
@@ -12307,7 +12853,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     const { caseSensitive, ...rest } = patch;
     const merged = { ...baseItem, ...rest };
     if (caseSensitive !== void 0) {
-      merged.extentions = { ...baseItem?.extentions && typeof baseItem.extentions === "object" ? clone(baseItem.extentions) : {}, risu_case_sensitive: Boolean(caseSensitive) };
+      merged.extentions = { ...baseItem?.extentions && typeof baseItem.extentions === "object" ? clone2(baseItem.extentions) : {}, risu_case_sensitive: Boolean(caseSensitive) };
     }
     return merged;
   }
@@ -12341,15 +12887,15 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     validatePacketVersion(packet);
     const data = materializeData(packet.task, packet.data, draft);
     validateResolvedData(packet.task, data, draft);
-    const result = clone(draft), changes = packet.task === "workshop" ? data.changes : [{ task: packet.task, data }];
+    const result = clone2(draft), changes = packet.task === "workshop" ? data.changes : [{ task: packet.task, data }];
     const originals = packet.task === "workshop" ? packet.data.changes : [packet];
     for (const [index, { task, data: data2 }] of changes.entries()) {
       if (task === "description") {
         if (Object.hasOwn(data2, "text")) result.desc = data2.text;
         for (const key2 of DESC_STR_FIELDS) if (Object.hasOwn(data2, key2)) result[key2] = data2[key2];
-        if (Object.hasOwn(data2, "tags")) result.tags = clone(data2.tags);
+        if (Object.hasOwn(data2, "tags")) result.tags = clone2(data2.tags);
         if (Object.hasOwn(data2, "depth_prompt")) {
-          result.depth_prompt = { ...result.depth_prompt && typeof result.depth_prompt === "object" ? result.depth_prompt : { depth: 0, prompt: "", role: "system" }, ...clone(data2.depth_prompt) };
+          result.depth_prompt = { ...result.depth_prompt && typeof result.depth_prompt === "object" ? result.depth_prompt : { depth: 0, prompt: "", role: "system" }, ...clone2(data2.depth_prompt) };
         }
       } else if (task === "greeting") {
         if (Object.hasOwn(data2, "text")) result.firstMessage = data2.text;
@@ -12382,20 +12928,20 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     return positions.length === 1 ? positions[0] : -1;
   }
   function mergeCharacter(base, draft, fresh) {
-    const merged = clone(fresh), conflicts = [], changed = [];
+    const merged = clone2(fresh), conflicts = [], changed = [];
     for (const field of FIELDS) {
       if (equal(base[field], draft[field])) continue;
       changed.push(field);
       if (equal(fresh[field], draft[field])) continue;
       if (equal(base[field], fresh[field])) {
-        merged[field] = clone(draft[field]);
+        merged[field] = clone2(draft[field]);
         continue;
       }
       if (!ARRAY_FIELDS.includes(field) || !Array.isArray(base[field]) || !Array.isArray(draft[field]) || !Array.isArray(fresh[field])) {
         conflicts.push(field);
         continue;
       }
-      const before = base[field], after = draft[field], latest = fresh[field], result = clone(latest), used = /* @__PURE__ */ new Set();
+      const before = base[field], after = draft[field], latest = fresh[field], result = clone2(latest), used = /* @__PURE__ */ new Set();
       const edits = [];
       for (let i = 0; i < before.length; i++) {
         const old = before[i], same = after.flatMap((x, j2) => equal(x, old) ? [j2] : []), id = nativeId(old);
@@ -12420,8 +12966,8 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
         conflicts.push(field + ": \uC21C\uC11C \uBCC0\uACBD");
         continue;
       }
-      for (const e of edits.sort((a, b) => b.at - a.at)) e.item === null ? result.splice(e.at, 1) : result.splice(e.at, 1, clone(e.item));
-      result.push(...clone(unmatched));
+      for (const e of edits.sort((a, b) => b.at - a.at)) e.item === null ? result.splice(e.at, 1) : result.splice(e.at, 1, clone2(e.item));
+      result.push(...clone2(unmatched));
       merged[field] = field === "triggerscript" ? luaFirstTriggers(result) : result;
     }
     return { merged, conflicts: [...new Set(conflicts)], changed };
@@ -12431,18 +12977,18 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
   }
   async function readTarget(api2, targetId) {
     const db = await api2.getDatabase(["characters"]);
-    assert(db?.characters, "\uCE90\uB9AD\uD130 \uB370\uC774\uD130 \uC811\uADFC \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    assert2(db?.characters, "\uCE90\uB9AD\uD130 \uB370\uC774\uD130 \uC811\uADFC \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
     const all = listCharacters(db), index = all.findIndex((c) => c?.chaId === targetId);
-    assert(index >= 0, "\uD3B8\uC9D1 \uB300\uC0C1\uC774 \uC0AD\uC81C\uB410\uAC70\uB098 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    assert2(index >= 0, "\uD3B8\uC9D1 \uB300\uC0C1\uC774 \uC0AD\uC81C\uB410\uAC70\uB098 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
     const fresh = await api2.getCharacterFromIndex(index);
-    assert(fresh?.chaId === targetId && (!fresh.type || fresh.type === "character"), "\uCE90\uB9AD\uD130 \uC704\uCE58\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC800\uC7A5\uD574 \uC8FC\uC138\uC694.");
+    assert2(fresh?.chaId === targetId && (!fresh.type || fresh.type === "character"), "\uCE90\uB9AD\uD130 \uC704\uCE58\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC800\uC7A5\uD574 \uC8FC\uC138\uC694.");
     return { index, fresh };
   }
   async function saveExisting(api2, session, resolution = null, hostInfo = null) {
     await ensureDbWritePermission(api2, hostInfo);
     const { index, fresh } = await readTarget(api2, session.targetId);
     const hydratedFresh = hydrateMetaFields(fresh);
-    if (resolution) assert(
+    if (resolution) assert2(
       resolution.current?.chaId === fresh.chaId && equal(editable(resolution.current), editable(hydratedFresh)) && equal(resolution.current?.additionalData, fresh.additionalData),
       "\uBE44\uAD50 \uC774\uD6C4 \uB9AC\uC2A4 \uC6D0\uBCF8\uC774 \uB2E4\uC2DC \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uC800\uC7A5\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC800\uC7A5\uC744 \uB20C\uB7EC \uCD5C\uC2E0 \uB0B4\uC6A9\uC744 \uBE44\uAD50\uD558\uC138\uC694."
     );
@@ -12450,16 +12996,16 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     if (result.conflicts.length) {
       if (!resolution) return { ...result, current: hydratedFresh };
       const fields = conflictFields(result);
-      assert(fields.length && result.conflicts.every((item) => fields.some((field) => item === field || item.startsWith(field + "[") || item.startsWith(field + ":"))), "\uC54C \uC218 \uC5C6\uB294 \uCDA9\uB3CC \uC720\uD615\uC785\uB2C8\uB2E4. \uC800\uC7A5\uC744 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(fields.length && result.conflicts.every((item) => fields.some((field) => item === field || item.startsWith(field + "[") || item.startsWith(field + ":"))), "\uC54C \uC218 \uC5C6\uB294 \uCDA9\uB3CC \uC720\uD615\uC785\uB2C8\uB2E4. \uC800\uC7A5\uC744 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
       for (const field of fields) {
         const choice = resolution.choices?.[field];
-        assert(choice === "draft" || choice === "current", "\uCDA9\uB3CC\uD55C \uBAA8\uB4E0 \uC601\uC5ED\uC5D0\uC11C \uC800\uC7A5\uD560 \uB0B4\uC6A9\uC744 \uC120\uD0DD\uD558\uC138\uC694.");
-        result.merged[field] = clone(choice === "draft" ? session.draft[field] : hydratedFresh[field]);
+        assert2(choice === "draft" || choice === "current", "\uCDA9\uB3CC\uD55C \uBAA8\uB4E0 \uC601\uC5ED\uC5D0\uC11C \uC800\uC7A5\uD560 \uB0B4\uC6A9\uC744 \uC120\uD0DD\uD558\uC138\uC694.");
+        result.merged[field] = clone2(choice === "draft" ? session.draft[field] : hydratedFresh[field]);
       }
       result.conflicts = [];
     }
     const last = await api2.getCharacterFromIndex(index);
-    assert(
+    assert2(
       last?.chaId === session.targetId && equal(editable(last), editable(fresh)) && equal(last.additionalData, fresh.additionalData),
       "\uC800\uC7A5 \uC9C1\uC804\uC5D0 \uC6D0\uBCF8\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC800\uC7A5\uD574 \uC8FC\uC138\uC694."
     );
@@ -12470,29 +13016,29 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     const metaChanged = ["creator", "characterVersion", "tags"].filter((f) => result.changed.includes(f));
     if (metaChanged.length) {
       const hydratedLast = hydrateMetaFields(last);
-      const nextAd = last.additionalData && typeof last.additionalData === "object" ? clone(last.additionalData) : {
+      const nextAd = last.additionalData && typeof last.additionalData === "object" ? clone2(last.additionalData) : {
         creator: hydratedLast.creator ?? "",
         character_version: hydratedLast.characterVersion ?? "",
-        tag: Array.isArray(hydratedLast.tags) ? clone(hydratedLast.tags) : []
+        tag: Array.isArray(hydratedLast.tags) ? clone2(hydratedLast.tags) : []
       };
       if (result.changed.includes("creator")) nextAd.creator = result.merged.creator ?? "";
       if (result.changed.includes("characterVersion")) nextAd.character_version = result.merged.characterVersion ?? "";
-      if (result.changed.includes("tags")) nextAd.tag = Array.isArray(result.merged.tags) ? clone(result.merged.tags) : [];
+      if (result.changed.includes("tags")) nextAd.tag = Array.isArray(result.merged.tags) ? clone2(result.merged.tags) : [];
       last.additionalData = nextAd;
     }
     await api2.setCharacterToIndex(index, last);
     const check2 = await readTarget(api2, session.targetId);
-    assert(result.changed.every((f) => equal(check2.fresh[f], last[f])) && (!metaChanged.length || equal(check2.fresh.additionalData, last.additionalData)), "\uD638\uC2A4\uD2B8 \uC800\uC7A5 \uACB0\uACFC\uAC00 \uC608\uC0C1\uACFC \uB2E4\uB985\uB2C8\uB2E4. \uD604\uC7AC\uC548\uC744 \uC720\uC9C0\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(result.changed.every((f) => equal(check2.fresh[f], last[f])) && (!metaChanged.length || equal(check2.fresh.additionalData, last.additionalData)), "\uD638\uC2A4\uD2B8 \uC800\uC7A5 \uACB0\uACFC\uAC00 \uC608\uC0C1\uACFC \uB2E4\uB985\uB2C8\uB2E4. \uD604\uC7AC\uC548\uC744 \uC720\uC9C0\uD588\uC2B5\uB2C8\uB2E4.");
     return { ...result, saved: check2.fresh };
   }
   async function saveNew(api2, session, hostInfo = null) {
     const char = await saveNewCharacterToHost(api2, () => {
-      const merged = { ...blankCharacter(), ...clone(session.draft), chaId: uid(), chats: blankCharacter().chats, chatFolders: [], chatPage: 0 };
+      const merged = { ...blankCharacter(), ...clone2(session.draft), chaId: uid(), chats: blankCharacter().chats, chatFolders: [], chatPage: 0 };
       merged.additionalData = {
         ...merged.additionalData && typeof merged.additionalData === "object" ? merged.additionalData : {},
         creator: merged.creator ?? "",
         character_version: merged.characterVersion ?? "",
-        tag: Array.isArray(merged.tags) ? clone(merged.tags) : []
+        tag: Array.isArray(merged.tags) ? clone2(merged.tags) : []
       };
       return merged;
     }, hostInfo);
@@ -12500,22 +13046,22 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     return result.fresh;
   }
   async function responseText(result, job = {}) {
-    assert(result !== null && result !== void 0, "\uBAA8\uB378 \uC751\uB2F5\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    assert2(result !== null && result !== void 0, "\uBAA8\uB378 \uC751\uB2F5\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
     if (typeof result === "string") {
-      assert(bytes(result) <= MAX_RESPONSE_BYTES, "\uC751\uB2F5\uC774 4MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(bytes(result) <= MAX_RESPONSE_BYTES, "\uC751\uB2F5\uC774 4MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
       return result;
     }
-    assert(result.type !== "fail", String(result.result ?? result.error ?? "\uBAA8\uB378 \uC694\uCCAD \uC2E4\uD328"));
+    assert2(result.type !== "fail", String(result.result ?? result.error ?? "\uBAA8\uB378 \uC694\uCCAD \uC2E4\uD328"));
     if (typeof result.result === "string") return responseText(result.result, job);
     const stream = result.result?.getReader ? result.result : result.getReader ? result : null;
-    assert(stream, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uBAA8\uB378 \uC751\uB2F5 \uD615\uC2DD\uC785\uB2C8\uB2E4.");
+    assert2(stream, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uBAA8\uB378 \uC751\uB2F5 \uD615\uC2DD\uC785\uB2C8\uB2E4.");
     const reader = stream.getReader();
     job.reader = reader;
     let current = "", decoder = new TextDecoder(), cumulative = false, size = 0;
-    const limit = (count) => assert(count <= MAX_RESPONSE_BYTES, "\uC751\uB2F5\uC774 4MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    const limit = (count) => assert2(count <= MAX_RESPONSE_BYTES, "\uC751\uB2F5\uC774 4MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     try {
       while (true) {
-        assert(!job.cancelled, job.timedOut ? "\uC694\uCCAD \uB300\uAE30 \uC2DC\uAC04\uC774 \uCD08\uACFC\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uB2A6\uAC8C \uB3C4\uCC29\uD55C \uACB0\uACFC\uB294 \uD3D0\uAE30\uD569\uB2C8\uB2E4." : "\uB300\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+        assert2(!job.cancelled, job.timedOut ? "\uC694\uCCAD \uB300\uAE30 \uC2DC\uAC04\uC774 \uCD08\uACFC\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uB2A6\uAC8C \uB3C4\uCC29\uD55C \uACB0\uACFC\uB294 \uD3D0\uAE30\uD569\uB2C8\uB2E4." : "\uB300\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
         const { value, done } = await reader.read();
         if (done) break;
         let progressed = false;
@@ -12556,7 +13102,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     }
   }
   async function callModel(api2, messages, mode, timeoutSeconds, job = {}) {
-    assert(["model", "submodel", "otherAx"].includes(mode), "\uBAA8\uB378 \uC120\uD0DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(["model", "submodel", "otherAx"].includes(mode), "\uBAA8\uB378 \uC120\uD0DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     const idleMs = Math.max(10, Math.min(3600, Number(timeoutSeconds) || 900)) * 1e3;
     const hardMs = Math.max(idleMs * 4, 3600 * 1e3);
     let idleTimer, hardTimer;
@@ -12623,11 +13169,11 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     });
   }
   async function regexTest(rule, input, job = {}) {
-    assert(rule.in.length <= 1024 && input.length <= 65536, "\uC0C1\uD55C: \uD328\uD134 1,024\uC790 / \uC785\uB825 65,536\uC790\uC785\uB2C8\uB2E4.");
-    assert(bytes(rule.out) <= 1048576, "OUT \uC6D0\uBB38\uC774 1MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(rule.in.length <= 1024 && input.length <= 65536, "\uC0C1\uD55C: \uD328\uD134 1,024\uC790 / \uC785\uB825 65,536\uC790\uC785\uB2C8\uB2E4.");
+    assert2(bytes(rule.out) <= 1048576, "OUT \uC6D0\uBB38\uC774 1MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     const flags = rule.ableFlag ? rule.flag || "g" : "g";
-    assert(/^[gimsu]*$/.test(flags) && new Set(flags).size === flags.length, "\uD14C\uC2A4\uD2B8 \uBBF8\uC9C0\uC6D0 \uD50C\uB798\uADF8\uC785\uB2C8\uB2E4. g/i/m/s/u\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
-    assert(!rule.in.startsWith("<cbs>") && !rule.out.startsWith("@@"), "CBS\xB7\uC561\uC158 \uC2A4\uD06C\uB9BD\uD2B8\uB294 \uB2E8\uB3C5 \uD14C\uC2A4\uD2B8 \uBC94\uC704 \uBC16\uC785\uB2C8\uB2E4.");
+    assert2(/^[gimsu]*$/.test(flags) && new Set(flags).size === flags.length, "\uD14C\uC2A4\uD2B8 \uBBF8\uC9C0\uC6D0 \uD50C\uB798\uADF8\uC785\uB2C8\uB2E4. g/i/m/s/u\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(!rule.in.startsWith("<cbs>") && !rule.out.startsWith("@@"), "CBS\xB7\uC561\uC158 \uC2A4\uD06C\uB9BD\uD2B8\uB294 \uB2E8\uB3C5 \uD14C\uC2A4\uD2B8 \uBC94\uC704 \uBC16\uC785\uB2C8\uB2E4.");
     if (!rule.in) return { matches: [], output: input, note: "\uBE48 IN\uC740 RisuAI\uC640 \uAC19\uC774 \uAC74\uB108\uB6F0\uC5C8\uC2B5\uB2C8\uB2E4." };
     let compiled;
     try {
@@ -12641,7 +13187,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     if (out.endsWith(">")) out += "\n";
     const push = (text) => {
       size += bytes(text);
-      assert(size <= 1048576, "\uCE58\uD658 \uCD9C\uB825\uC774 1MiB \uC0C1\uD55C\uC5D0 \uB3C4\uB2EC\uD574 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(size <= 1048576, "\uCE58\uD658 \uCD9C\uB825\uC774 1MiB \uC0C1\uD55C\uC5D0 \uB3C4\uB2EC\uD574 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
       chunks.push(text);
     };
     while (matcher.find()) {
@@ -12680,8 +13226,8 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
       size += bytes(message.content);
       for (const image of message.multimodals ?? []) size += bytes(image.base64 ?? "");
     }
-    assert(chars2 <= limit, `\uC804\uC1A1 \uB0B4\uC6A9 ${chars2.toLocaleString()}\uC790\uAC00 \uC124\uC815\uD55C ${limit.toLocaleString()}\uC790 \uC548\uC804 \uD55C\uB3C4\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4. \uC791\uC5C5 \uC124\uC815\uC5D0\uC11C \uD55C\uB3C4\uB97C \uC870\uC815\uD558\uC138\uC694. \uC790\uB3D9\uC73C\uB85C \uC790\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
-    assert(size <= PROMPT_BYTES_LIMIT, "\uC804\uCCB4 \uC804\uC1A1 \uB0B4\uC6A9\uC774 32MiB \uC548\uC804 \uD55C\uB3C4\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4. \uC790\uB8CC\uB97C \uC904\uC5EC \uC8FC\uC138\uC694.");
+    assert2(chars2 <= limit, `\uC804\uC1A1 \uB0B4\uC6A9 ${chars2.toLocaleString()}\uC790\uAC00 \uC124\uC815\uD55C ${limit.toLocaleString()}\uC790 \uC548\uC804 \uD55C\uB3C4\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4. \uC791\uC5C5 \uC124\uC815\uC5D0\uC11C \uD55C\uB3C4\uB97C \uC870\uC815\uD558\uC138\uC694. \uC790\uB3D9\uC73C\uB85C \uC790\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`);
+    assert2(size <= PROMPT_BYTES_LIMIT, "\uC804\uCCB4 \uC804\uC1A1 \uB0B4\uC6A9\uC774 32MiB \uC548\uC804 \uD55C\uB3C4\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4. \uC790\uB8CC\uB97C \uC904\uC5EC \uC8FC\uC138\uC694.");
     return { chars: chars2, bytes: size };
   }
   function loreSelection(session) {
@@ -12759,7 +13305,7 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     const allowed2 = new Set(requestLorebook(session).map((item) => item.ref));
     const changes = packet.task === "workshop" ? packet.data.changes : [packet];
     for (const change of changes) if (change.task === "lorebook") {
-      assert(change.data.upsert.every((item) => item.ref === null || allowed2.has(item.ref)) && change.data.remove.every((ref) => allowed2.has(ref)), "\uC694\uCCAD\uC5D0\uC11C \uC81C\uC678\uD55C \uB85C\uC5B4\uBD81\uC758 \uC218\uC815\xB7\uC0AD\uC81C\uAC00 \uD3EC\uD568\uB418\uC5B4 \uC81C\uC548\uC744 \uAC70\uBD80\uD588\uC2B5\uB2C8\uB2E4. \uD3EC\uD568\uD560 \uD56D\uBAA9\uC744 \uCCB4\uD06C\uD558\uACE0 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.");
+      assert2(change.data.upsert.every((item) => item.ref === null || allowed2.has(item.ref)) && change.data.remove.every((ref) => allowed2.has(ref)), "\uC694\uCCAD\uC5D0\uC11C \uC81C\uC678\uD55C \uB85C\uC5B4\uBD81\uC758 \uC218\uC815\xB7\uC0AD\uC81C\uAC00 \uD3EC\uD568\uB418\uC5B4 \uC81C\uC548\uC744 \uAC70\uBD80\uD588\uC2B5\uB2C8\uB2E4. \uD3EC\uD568\uD560 \uD56D\uBAA9\uC744 \uCCB4\uD06C\uD558\uACE0 \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.");
     }
   }
   function loreSelectionAfterPacket(session, packet) {
@@ -12929,7 +13475,7 @@ before는 공백·들여쓰기·줄바꿈·기호까지 현재 원문과 정확�
       source = 'local mood = "calm"\nlocal score = 0';
       data = { scripts: [{ ref: "s0_0", code: edit('local mood = "calm"', 'local mood = "curious"') }], removeScripts: [], variables: {}, removeVariables: [] };
     } else {
-      data = clone(TASKS.choiceGreeting.format);
+      data = clone2(TASKS.choiceGreeting.format);
       source = data.text;
       data.text = edit("\uC120\uD0DD\uD55C \uC7A5\uBA74", "\uC0C8\uB85C\uC6B4 \uC7A5\uBA74");
       data.choices[0].content = "\uC0C8\uB85C\uC6B4 \uC7A5\uBA74";
@@ -13037,19 +13583,19 @@ before는 공백·들여쓰기·줄바꿈·기호까지 현재 원문과 정확�
     return session.requestImages?.[task] ?? [];
   }
   function validateRequestImages(images) {
-    assert(Array.isArray(images) && images.length <= REQUEST_IMAGE_MAX, "\uC774\uBBF8\uC9C0\uB294 \uC694\uCCAD\uB2F9 \uCD5C\uB300 4\uC7A5\uAE4C\uC9C0 \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+    assert2(Array.isArray(images) && images.length <= REQUEST_IMAGE_MAX, "\uC774\uBBF8\uC9C0\uB294 \uC694\uCCAD\uB2F9 \uCD5C\uB300 4\uC7A5\uAE4C\uC9C0 \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
     let total = 0;
     for (const image of images) {
-      assert(image && REQUEST_IMAGE_TYPES.includes(image.mime) && typeof image.data === "string", "\uC774\uBBF8\uC9C0 \uCCA8\uBD80 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(image && REQUEST_IMAGE_TYPES.includes(image.mime) && typeof image.data === "string", "\uC774\uBBF8\uC9C0 \uCCA8\uBD80 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       const prefix = "data:" + image.mime + ";base64,";
-      assert(image.data.startsWith(prefix), "\uC774\uBBF8\uC9C0 \uB370\uC774\uD130 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(image.data.startsWith(prefix), "\uC774\uBBF8\uC9C0 \uB370\uC774\uD130 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       const encoded = image.data.slice(prefix.length);
-      assert(encoded.length > 0 && encoded.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded), "\uC774\uBBF8\uC9C0 \uB370\uC774\uD130\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
+      assert2(encoded.length > 0 && encoded.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded), "\uC774\uBBF8\uC9C0 \uB370\uC774\uD130\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
       const size = encoded.length / 4 * 3 - (encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0);
-      assert(size <= REQUEST_IMAGE_BYTES, "\uC774\uBBF8\uC9C0 \uD55C \uC7A5\uC740 5MiB \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+      assert2(size <= REQUEST_IMAGE_BYTES, "\uC774\uBBF8\uC9C0 \uD55C \uC7A5\uC740 5MiB \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
       total += size;
     }
-    assert(total <= REQUEST_IMAGE_TOTAL, "\uCCA8\uBD80 \uC774\uBBF8\uC9C0 \uD569\uACC4\uB294 12MiB \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+    assert2(total <= REQUEST_IMAGE_TOTAL, "\uCCA8\uBD80 \uC774\uBBF8\uC9C0 \uD569\uACC4\uB294 12MiB \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
     return images;
   }
   function withRequestImages(messages, images) {
@@ -13058,18 +13604,18 @@ before는 공백·들여쓰기·줄바꿈·기호까지 현재 원문과 정확�
     const result = messages.map((m) => ({ ...m }));
     let index = result.length - 1;
     while (index >= 0 && result[index].role !== "user") index--;
-    assert(index >= 0, "\uC774\uBBF8\uC9C0\uB97C \uCCA8\uBD80\uD560 \uC0AC\uC6A9\uC790 \uBA54\uC2DC\uC9C0\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. \uD504\uB9AC\uC14B \uAD6C\uC131\uC744 \uD655\uC778\uD558\uC138\uC694.");
+    assert2(index >= 0, "\uC774\uBBF8\uC9C0\uB97C \uCCA8\uBD80\uD560 \uC0AC\uC6A9\uC790 \uBA54\uC2DC\uC9C0\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. \uD504\uB9AC\uC14B \uAD6C\uC131\uC744 \uD655\uC778\uD558\uC138\uC694.");
     result[index].multimodals = [...result[index].multimodals ?? [], ...images.map((image) => ({ type: "image", base64: image.data, width: image.width, height: image.height }))];
     return result;
   }
   async function readRequestImage(file, doc) {
-    assert(file && file.size > 0 && file.size <= REQUEST_IMAGE_BYTES, "\uC774\uBBF8\uC9C0 \uD55C \uC7A5\uC740 5MiB \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+    assert2(file && file.size > 0 && file.size <= REQUEST_IMAGE_BYTES, "\uC774\uBBF8\uC9C0 \uD55C \uC7A5\uC740 5MiB \uC774\uD558\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
     const data = new Uint8Array(await file.arrayBuffer());
     let mime;
     if (data[0] === 137 && data[1] === 80 && data[2] === 78 && data[3] === 71 && data[4] === 13 && data[5] === 10 && data[6] === 26 && data[7] === 10) mime = "image/png";
     else if (data[0] === 255 && data[1] === 216 && data[2] === 255) mime = "image/jpeg";
     else if (String.fromCharCode(...data.slice(0, 4)) === "RIFF" && String.fromCharCode(...data.slice(8, 12)) === "WEBP") mime = "image/webp";
-    assert(mime, "PNG, JPG, WEBP \uC774\uBBF8\uC9C0 \uD30C\uC77C\uB9CC \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+    assert2(mime, "PNG, JPG, WEBP \uC774\uBBF8\uC9C0 \uD30C\uC77C\uB9CC \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
     let binary = "";
     for (let i = 0; i < data.length; i += 32768) binary += String.fromCharCode(...data.subarray(i, i + 32768));
     const url = "data:" + mime + ";base64," + btoa(binary);
@@ -13089,7 +13635,7 @@ before는 공백·들여쓰기·줄바꿈·기호까지 현재 원문과 정확�
       };
       img.src = url;
     });
-    assert(dimensions.width > 0 && dimensions.height > 0 && dimensions.width * dimensions.height <= 4e7, "\uC774\uBBF8\uC9C0 \uD574\uC0C1\uB3C4\uAC00 \uB108\uBB34 \uD06C\uAC70\uB098 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. 4\uCC9C\uB9CC \uD53D\uC140 \uC774\uD558\uB85C \uC904\uC5EC \uC8FC\uC138\uC694.");
+    assert2(dimensions.width > 0 && dimensions.height > 0 && dimensions.width * dimensions.height <= 4e7, "\uC774\uBBF8\uC9C0 \uD574\uC0C1\uB3C4\uAC00 \uB108\uBB34 \uD06C\uAC70\uB098 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. 4\uCC9C\uB9CC \uD53D\uC140 \uC774\uD558\uB85C \uC904\uC5EC \uC8FC\uC138\uC694.");
     return { id: uid(), name: file.name || "\uD074\uB9BD\uBCF4\uB4DC \uC774\uBBF8\uC9C0", mime, data: url, size: data.length, ...dimensions };
   }
   function jsonSyntaxExamples(task) {
@@ -13697,6 +14243,44 @@ details[open] > summary { margin-bottom: 8px; }
 .preexport-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.5; }
 .preexport-list li.blocker { color: var(--err-ink); font-weight: 600; }
 .emotion-row { display: grid; grid-template-columns: minmax(110px, .8fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: center; }
+
+/* Host DB Reference & Clone Library */
+.db-ref-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.db-ref-tab {
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  border-radius: 8px; padding: 6px 11px; min-height: 34px; font-size: 12.5px; font-weight: 600;
+}
+.db-ref-tab:hover { border-color: var(--accent); color: var(--accent); }
+.db-ref-tab.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+.db-ref-grid { display: grid; grid-template-columns: minmax(170px, .9fr) minmax(0, 1.5fr); gap: 10px; min-height: 220px; }
+.db-ref-pane {
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  padding: 8px; display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; min-width: 0;
+}
+.db-ref-item {
+  border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
+  padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+}
+.db-ref-item > details > summary { cursor: pointer; font-size: 11px; color: var(--muted); }
+.ext-ref-card {
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface);
+  display: flex; flex-direction: column; gap: 8px; font-size: 12px; contain: layout style;
+}
+.ext-ref-row {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--paper);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ext-ref-row.disabled { opacity: .68; }
+.ext-ref-row > details > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
+.ext-ref-badge {
+  display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600;
+  padding: 1px 7px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); flex-shrink: 0;
+}
+.ext-ref-badge.excluded { background: var(--warn-bg); color: var(--warn-ink); }
+@media (max-width: 840px) {
+  .db-ref-grid { grid-template-columns: minmax(0, 1fr); }
+  .db-ref-pane { max-height: 220px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation-duration: 2s; }
@@ -14819,17 +15403,17 @@ details[open] > summary { margin-bottom: 8px; }
   var MAX_EXPANDED = 200 * 1024 * 1024;
   var MAX_MODULE_ASSETS = 1e3;
   function json(data) {
-    assert(data && data.length <= 8 * 1024 * 1024, "\uBA54\uD0C0\uB370\uC774\uD130\uAC00 \uC5C6\uAC70\uB098 8MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(data && data.length <= 8 * 1024 * 1024, "\uBA54\uD0C0\uB370\uC774\uD130\uAC00 \uC5C6\uAC70\uB098 8MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     return JSON.parse(strFromU8(data));
   }
   function decodeModuleWithAssets(data) {
-    assert(data && data.length >= 7 && data[0] === 111 && data[1] === 0, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 module.risum \uD615\uC2DD\uC785\uB2C8\uB2E4.");
+    assert2(data && data.length >= 7 && data[0] === 111 && data[1] === 0, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 module.risum \uD615\uC2DD\uC785\uB2C8\uB2E4.");
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
     const size = view.getUint32(2, true);
-    assert(size <= 8 * 1024 * 1024 && 6 + size < data.length, "module.risum \uAE38\uC774\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(size <= 8 * 1024 * 1024 && 6 + size < data.length, "module.risum \uAE38\uC774\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     const decoded = data.slice(6, 6 + size).map((x) => rpackMap[x + 256]);
     const payload = json(decoded);
-    assert(payload.type === "risuModule" && payload.module && typeof payload.module === "object", "\uBAA8\uB4C8 \uBA54\uD0C0\uB370\uC774\uD130\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(payload.type === "risuModule" && payload.module && typeof payload.module === "object", "\uBAA8\uB4C8 \uBA54\uD0C0\uB370\uC774\uD130\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     let pos = 6 + size;
     let totalExpanded = size;
     let sawTerminator = false;
@@ -14840,26 +15424,26 @@ details[open] > summary { margin-bottom: 8px; }
         sawTerminator = true;
         break;
       }
-      assert(mark === 1, "module.risum \uCCAD\uD06C \uB9C8\uCEE4\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-      assert(assetBytes2.length < MAX_MODULE_ASSETS, "\uBAA8\uB4C8 \uB0B4\uC7A5 \uC5D0\uC14B \uAC1C\uC218 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
-      assert(pos + 4 <= data.length, "module.risum \uC5D0\uC14B \uAE38\uC774 \uD5E4\uB354\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
+      assert2(mark === 1, "module.risum \uCCAD\uD06C \uB9C8\uCEE4\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(assetBytes2.length < MAX_MODULE_ASSETS, "\uBAA8\uB4C8 \uB0B4\uC7A5 \uC5D0\uC14B \uAC1C\uC218 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(pos + 4 <= data.length, "module.risum \uC5D0\uC14B \uAE38\uC774 \uD5E4\uB354\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
       const chunkLen = view.getUint32(pos, true);
       pos += 4;
-      assert(pos + chunkLen <= data.length, "module.risum \uC5D0\uC14B \uCCAD\uD06C\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
+      assert2(pos + chunkLen <= data.length, "module.risum \uC5D0\uC14B \uCCAD\uD06C\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
       totalExpanded += chunkLen;
-      assert(totalExpanded <= MAX_EXPANDED, "\uBAA8\uB4C8 \uB0B4\uC7A5 \uC5D0\uC14B \uCD1D \uD06C\uAE30\uAC00 200MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(totalExpanded <= MAX_EXPANDED, "\uBAA8\uB4C8 \uB0B4\uC7A5 \uC5D0\uC14B \uCD1D \uD06C\uAE30\uAC00 200MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
       const rawChunk = data.slice(pos, pos + chunkLen).map((x) => rpackMap[x + 256]);
       pos += chunkLen;
       assetBytes2.push(rawChunk);
     }
-    assert(sawTerminator, "module.risum \uC885\uB8CC \uB9C8\uCEE4(0)\uAC00 \uB204\uB77D\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
+    assert2(sawTerminator, "module.risum \uC885\uB8CC \uB9C8\uCEE4(0)\uAC00 \uB204\uB77D\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
     const declaredAssets = Array.isArray(payload.module.assets) ? payload.module.assets : [];
-    assert(assetBytes2.length === declaredAssets.length, "\uBAA8\uB4C8 \uC5D0\uC14B \uBA54\uD0C0\uB370\uC774\uD130\uC640 \uBC14\uC774\uB108\uB9AC \uCCAD\uD06C \uAC1C\uC218\uAC00 \uC77C\uCE58\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(assetBytes2.length === declaredAssets.length, "\uBAA8\uB4C8 \uC5D0\uC14B \uBA54\uD0C0\uB370\uC774\uD130\uC640 \uBC14\uC774\uB108\uB9AC \uCCAD\uD06C \uAC1C\uC218\uAC00 \uC77C\uCE58\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     return { module: payload.module, assetBytes: assetBytes2 };
   }
   function encodeModule(character, original = null, assetBlobs = [], options = {}) {
     const blobs = Array.isArray(assetBlobs) ? assetBlobs : [];
-    const metaAssets = blobs.length && Array.isArray(original?.assets) && original.assets.length === blobs.length ? clone(original.assets) : [];
+    const metaAssets = blobs.length && Array.isArray(original?.assets) && original.assets.length === blobs.length ? clone2(original.assets) : [];
     const mainBytes = strToU8(JSON.stringify({
       type: "risuModule",
       module: {
@@ -14901,17 +15485,17 @@ details[open] > summary { margin-bottom: 8px; }
     return result;
   }
   function unpack(bytes2) {
-    assert(bytes2.length <= MAX_ARCHIVE, "charx \uC785\uB825\uC740 100MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(bytes2.length <= MAX_ARCHIVE, "charx \uC785\uB825\uC740 100MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
     let total = 0, count = 0;
     const files = unzipSync(bytes2, { filter: (entry) => {
       total += entry.originalSize;
       count++;
-      assert(total <= MAX_EXPANDED && count <= 5e3, "\uC555\uCD95 \uD574\uC81C \uD06C\uAE30\xB7\uD30C\uC77C \uC218 \uD55C\uB3C4\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
-      assert(!entry.name.split("/").includes("..") && !entry.name.startsWith("/"), "\uD30C\uC77C \uACBD\uB85C\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(total <= MAX_EXPANDED && count <= 5e3, "\uC555\uCD95 \uD574\uC81C \uD06C\uAE30\xB7\uD30C\uC77C \uC218 \uD55C\uB3C4\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(!entry.name.split("/").includes("..") && !entry.name.startsWith("/"), "\uD30C\uC77C \uACBD\uB85C\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       return true;
     } });
     const card = json(files["card.json"]);
-    assert(["chara_card_v3", "chara_card_v2"].includes(card.spec) && card.data, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uCE90\uB9AD\uD130 \uCE74\uB4DC \uD615\uC2DD\uC785\uB2C8\uB2E4.");
+    assert2(["chara_card_v3", "chara_card_v2"].includes(card.spec) && card.data, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uCE90\uB9AD\uD130 \uCE74\uB4DC \uD615\uC2DD\uC785\uB2C8\uB2E4.");
     const module = files["module.risum"] ? decodeModuleWithAssets(files["module.risum"]) : null;
     return { card, module: module?.module ?? null, moduleAssets: module?.assetBytes ?? [], files };
   }
@@ -14922,21 +15506,21 @@ details[open] > summary { margin-bottom: 8px; }
   function cardToCharacter(card, module = null) {
     const d = card.data, r = d.extensions?.risuai ?? {}, c = blankCharacter();
     const map = { name: "name", description: "desc", personality: "personality", scenario: "scenario", first_mes: "firstMessage", mes_example: "exampleMessage", creator_notes: "creatorNotes", system_prompt: "systemPrompt", post_history_instructions: "replaceGlobalNote", alternate_greetings: "alternateGreetings", tags: "tags", creator: "creator", character_version: "characterVersion", group_only_greetings: "group_only_greetings", nickname: "nickname", source: "source", creation_date: "creation_date", modification_date: "modification_date" };
-    for (const [key2, field] of Object.entries(map)) if (key2 in d) c[field] = clone(d[key2]);
-    for (const field of ["bias", "viewScreen", "utilityBot", "sdData", "backgroundHTML", "license", "additionalText", "largePortrait", "lorePlus", "inlayViewScreen", "newGenData", "defaultVariables", "prebuiltAssetCommand", "prebuiltAssetExclude", "prebuiltAssetStyle", "moduleNamespace", "hideChatIcon", "onboarding", "translatorNote"]) if (field in r) c[field] = clone(r[field]);
+    for (const [key2, field] of Object.entries(map)) if (key2 in d) c[field] = clone2(d[key2]);
+    for (const field of ["bias", "viewScreen", "utilityBot", "sdData", "backgroundHTML", "license", "additionalText", "largePortrait", "lorePlus", "inlayViewScreen", "newGenData", "defaultVariables", "prebuiltAssetCommand", "prebuiltAssetExclude", "prebuiltAssetStyle", "moduleNamespace", "hideChatIcon", "onboarding", "translatorNote"]) if (field in r) c[field] = clone2(r[field]);
     if (typeof r.toggles === "string") c.customModuleToggle = r.toggles;
     else if (typeof r.customModuleToggle === "string") c.customModuleToggle = r.customModuleToggle;
-    if (d.extensions?.depth_prompt && typeof d.extensions.depth_prompt === "object") c.depth_prompt = clone(d.extensions.depth_prompt);
+    if (d.extensions?.depth_prompt && typeof d.extensions.depth_prompt === "object") c.depth_prompt = clone2(d.extensions.depth_prompt);
     c.additionalData = {
       ...c.additionalData && typeof c.additionalData === "object" ? c.additionalData : {},
       creator: c.creator ?? "",
       character_version: c.characterVersion ?? "",
-      tag: Array.isArray(c.tags) ? clone(c.tags) : []
+      tag: Array.isArray(c.tags) ? clone2(c.tags) : []
     };
     c.lowLevelAccess = false;
-    c.customscript = clone(module?.regex ?? r.customScripts ?? []);
-    c.triggerscript = clone(module?.trigger ?? r.triggerscript ?? []);
-    c.globalLore = clone(module?.lorebook ?? (d.character_book?.entries ?? []).map((e) => ({
+    c.customscript = clone2(module?.regex ?? r.customScripts ?? []);
+    c.triggerscript = clone2(module?.trigger ?? r.triggerscript ?? []);
+    c.globalLore = clone2(module?.lorebook ?? (d.character_book?.entries ?? []).map((e) => ({
       key: (e.keys ?? []).join(","),
       secondkey: (e.secondary_keys ?? []).join(","),
       content: e.content ?? "",
@@ -14947,7 +15531,7 @@ details[open] > summary { margin-bottom: 8px; }
       selective: !!e.selective,
       useRegex: !!e.use_regex,
       extentions: {
-        ...clone(e.extensions ?? {}),
+        ...clone2(e.extensions ?? {}),
         ...e.case_sensitive !== void 0 ? { risu_case_sensitive: !!e.case_sensitive } : {}
       },
       activationPercent: e.extensions?.risu_activationPercent,
@@ -14955,19 +15539,19 @@ details[open] > summary { margin-bottom: 8px; }
       id: e.id,
       ...e.enabled === false ? { enabled: false } : {}
     })));
-    c.loreExt = clone(d.character_book?.extensions ?? {});
+    c.loreExt = clone2(d.character_book?.extensions ?? {});
     c.loreSettings = { scanDepth: d.character_book?.scan_depth ?? 2, tokenBudget: d.character_book?.token_budget ?? 512, recursiveScanning: d.character_book?.recursive_scanning ?? false, fullWordMatching: d.character_book?.extensions?.risu_fullWordMatching ?? false };
-    c.extentions = clone(d.extensions ?? {});
+    c.extentions = clone2(d.extensions ?? {});
     delete c.extentions.risuai;
-    c.ccAssets = clone((d.assets ?? []).filter((a) => a && typeof a.uri === "string" && SAFE_IMPORT_URI_RE.test(a.uri)));
-    assert(typeof c.name === "string" && typeof c.desc === "string" && typeof c.firstMessage === "string", "\uCE74\uB4DC \uBCF8\uBB38 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    for (const field of ["customscript", "triggerscript", "globalLore"]) assert(Array.isArray(c[field]), "\uCE74\uB4DC \uBC30\uC5F4 \uD615\uC2DD \uC624\uB958: " + field);
+    c.ccAssets = clone2((d.assets ?? []).filter((a) => a && typeof a.uri === "string" && SAFE_IMPORT_URI_RE.test(a.uri)));
+    assert2(typeof c.name === "string" && typeof c.desc === "string" && typeof c.firstMessage === "string", "\uCE74\uB4DC \uBCF8\uBB38 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    for (const field of ["customscript", "triggerscript", "globalLore"]) assert2(Array.isArray(c[field]), "\uCE74\uB4DC \uBC30\uC5F4 \uD615\uC2DD \uC624\uB958: " + field);
     c.triggerscript = luaFirstTriggers(c.triggerscript);
     return c;
   }
   function characterToCard(c, original = null, options = {}) {
     const standalone = options.standalone === true;
-    const card = original ? clone(original) : { spec: "chara_card_v3", spec_version: "3.0", data: {} };
+    const card = original ? clone2(original) : { spec: "chara_card_v3", spec_version: "3.0", data: {} };
     card.spec = "chara_card_v3";
     card.spec_version = "3.0";
     const d = card.data;
@@ -14978,21 +15562,21 @@ details[open] > summary { margin-bottom: 8px; }
     else delete bookExt.risu_fullWordMatching;
     d.character_book = { ...d.character_book ?? {}, scan_depth: c.loreSettings?.scanDepth, token_budget: c.loreSettings?.tokenBudget, recursive_scanning: c.loreSettings?.recursiveScanning, extensions: bookExt, entries: (c.globalLore ?? []).map((l) => ({ keys: (l.key ?? "").split(",").map((x) => x.trim()), secondary_keys: l.selective ? (l.secondkey ?? "").split(",").map((x) => x.trim()) : [], content: l.content, extensions: { ...l.extentions, risu_activationPercent: l.activationPercent }, enabled: l.enabled !== false, insertion_order: l.insertorder, constant: l.alwaysActive, selective: l.selective, name: l.comment, comment: l.comment, case_sensitive: !!l.extentions?.risu_case_sensitive, use_regex: !!l.useRegex, mode: l.mode, folder: l.folder, id: l.id })) };
     d.extensions = { ...d.extensions ?? {}, ...c.extentions ?? {}, risuai: { ...d.extensions?.risuai ?? {} } };
-    if (c.depth_prompt && typeof c.depth_prompt === "object") d.extensions.depth_prompt = clone(c.depth_prompt);
+    if (c.depth_prompt && typeof c.depth_prompt === "object") d.extensions.depth_prompt = clone2(c.depth_prompt);
     else delete d.extensions.depth_prompt;
     const r = d.extensions.risuai;
     for (const field of ["bias", "viewScreen", "utilityBot", "sdData", "backgroundHTML", "license", "additionalText", "largePortrait", "lorePlus", "inlayViewScreen", "newGenData", "lowLevelAccess", "defaultVariables", "prebuiltAssetCommand", "prebuiltAssetExclude", "prebuiltAssetStyle", "moduleNamespace", "hideChatIcon", "onboarding", "translatorNote"]) {
-      if (c[field] !== void 0) r[field] = clone(c[field]);
+      if (c[field] !== void 0) r[field] = clone2(c[field]);
       else delete r[field];
     }
-    if (c.customModuleToggle !== void 0) r.toggles = clone(c.customModuleToggle);
+    if (c.customModuleToggle !== void 0) r.toggles = clone2(c.customModuleToggle);
     else delete r.toggles;
     delete r.customModuleToggle;
     if (standalone) {
-      r.customScripts = clone(c.customscript ?? []);
-      r.triggerscript = clone(luaFirstTriggers(c.triggerscript ?? []));
+      r.customScripts = clone2(c.customscript ?? []);
+      r.triggerscript = clone2(luaFirstTriggers(c.triggerscript ?? []));
       delete r.additionalAssets;
-      d.assets = Array.isArray(c.ccAssets) ? clone(c.ccAssets.filter((a) => a && typeof a.uri === "string" && SAFE_IMPORT_URI_RE.test(a.uri))) : [];
+      d.assets = Array.isArray(c.ccAssets) ? clone2(c.ccAssets.filter((a) => a && typeof a.uri === "string" && SAFE_IMPORT_URI_RE.test(a.uri))) : [];
     } else {
       delete r.customScripts;
       delete r.triggerscript;
@@ -15008,7 +15592,7 @@ details[open] > summary { margin-bottom: 8px; }
     const paths = /* @__PURE__ */ new Map();
     const save = async (uri) => {
       const path = uri.replace(EMBEDED_URI_RE, "");
-      assert(files[path], "\uCE74\uB4DC\uAC00 \uCC38\uC870\uD558\uB294 \uC5D0\uC14B\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: " + path);
+      assert2(files[path], "\uCE74\uB4DC\uAC00 \uCC38\uC870\uD558\uB294 \uC5D0\uC14B\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: " + path);
       if (!paths.has(path)) {
         await tick();
         paths.set(path, await api2.saveAsset(files[path]));
@@ -15019,27 +15603,27 @@ details[open] > summary { margin-bottom: 8px; }
     character.emotionImages = [];
     const nextCcAssets = [];
     for (const asset of card.data.assets ?? []) {
-      assert(typeof asset.uri === "string", "\uC5D0\uC14B URI\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(typeof asset.uri === "string", "\uC5D0\uC14B URI\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
       if (REMOTE_OR_DEFAULT_URI_RE.test(asset.uri)) {
-        nextCcAssets.push(clone(asset));
+        nextCcAssets.push(clone2(asset));
         continue;
       }
       if (EMBEDED_URI_RE.test(asset.uri) && !files[asset.uri.replace(EMBEDED_URI_RE, "")]) {
-        nextCcAssets.push(clone(asset));
+        nextCcAssets.push(clone2(asset));
         continue;
       }
-      assert(EMBEDED_URI_RE.test(asset.uri), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC5D0\uC14B URI \uD615\uC2DD\uC785\uB2C8\uB2E4.");
+      assert2(EMBEDED_URI_RE.test(asset.uri), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uC5D0\uC14B URI \uD615\uC2DD\uC785\uB2C8\uB2E4.");
       const path = await save(asset.uri);
       if (asset.type === "icon" && asset.name === "main") character.image = path;
       else if (asset.type === "emotion") character.emotionImages.push([asset.name, path]);
       else character.additionalAssets.push([asset.name, path, asset.ext ?? "png"]);
-      nextCcAssets.push({ ...clone(asset), uri: path });
+      nextCcAssets.push({ ...clone2(asset), uri: path });
     }
     character.ccAssets = nextCcAssets;
     for (const tuple of card.data.extensions?.risuai?.additionalAssets ?? []) {
       if (!character.additionalAssets.some((a) => a[0] === tuple[0])) {
         const path = EMBEDED_URI_RE.test(tuple[1] ?? "") ? await save(tuple[1]) : null;
-        assert(path, "\uC774\uC804 \uD615\uC2DD\uC758 \uB0B4\uC7A5 \uC5D0\uC14B\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uBCF8\uCCB4\uB85C \uBA3C\uC800 \uAC00\uC838\uC640 \uC8FC\uC138\uC694.");
+        assert2(path, "\uC774\uC804 \uD615\uC2DD\uC758 \uB0B4\uC7A5 \uC5D0\uC14B\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uBCF8\uCCB4\uB85C \uBA3C\uC800 \uAC00\uC838\uC640 \uC8FC\uC138\uC694.");
         character.additionalAssets.push([tuple[0], path, tuple[2] ?? "png"]);
       }
     }
@@ -15071,9 +15655,9 @@ details[open] > summary { margin-bottom: 8px; }
   async function exportCharx(api2, character, cardMeta, notices = []) {
     const card = characterToCard(character, cardMeta?.card), files = {}, assets = [], refs = /* @__PURE__ */ new Map();
     const names = (character.additionalAssets ?? []).map((a) => a[0]);
-    assert(names.every((n) => typeof n === "string" && n.trim()) && new Set(names).size === names.length, "\uC5D0\uC14B \uC774\uB984\uC774 \uBE44\uC5B4 \uC788\uAC70\uB098 \uC911\uBCF5\uB429\uB2C8\uB2E4. \uBAA9\uB85D\uC5D0\uC11C \uC218\uC815\uD574 \uC8FC\uC138\uC694.");
+    assert2(names.every((n) => typeof n === "string" && n.trim()) && new Set(names).size === names.length, "\uC5D0\uC14B \uC774\uB984\uC774 \uBE44\uC5B4 \uC788\uAC70\uB098 \uC911\uBCF5\uB429\uB2C8\uB2E4. \uBAA9\uB85D\uC5D0\uC11C \uC218\uC815\uD574 \uC8FC\uC138\uC694.");
     async function add(type, name, path, ext) {
-      assert(typeof path === "string" && path, "\uB204\uB77D\uB41C \uC5D0\uC14B \uCC38\uC870: " + name);
+      assert2(typeof path === "string" && path, "\uB204\uB77D\uB41C \uC5D0\uC14B \uCC38\uC870: " + name);
       const suffix = /^[a-zA-Z0-9]{1,8}$/.test(ext ?? "") ? ext : "bin";
       let file = refs.get(path);
       if (!file) {
@@ -15096,7 +15680,7 @@ details[open] > summary { margin-bottom: 8px; }
       const tuple = isAdditionalMeta(asset) ? character.additionalAssets?.find((a) => a[0] === asset.name) : null;
       if (tuple) await add(asset.type, asset.name, tuple[1], asset.ext);
       else if (typeof asset.uri === "string" && SAFE_IMPORT_URI_RE.test(asset.uri)) {
-        assets.push(clone(asset));
+        assets.push(clone2(asset));
         notices.push({
           type: asset.type,
           name: asset.name,
@@ -16001,7 +16585,7 @@ details[open] > summary { margin-bottom: 8px; }
     let size = 0;
     const inflater = new Decompress((chunk) => {
       size += chunk.length;
-      assert(size <= PRESET_LIMIT, "\uD504\uB9AC\uC14B \uC555\uCD95 \uD574\uC81C \uD06C\uAE30\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(size <= PRESET_LIMIT, "\uD504\uB9AC\uC14B \uC555\uCD95 \uD574\uC81C \uD06C\uAE30\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
       chunks.push(chunk);
     });
     for (let i = 0; i < data.length; i += 2048) inflater.push(data.subarray(i, i + 2048), i + 2048 >= data.length);
@@ -16014,42 +16598,42 @@ details[open] > summary { margin-bottom: 8px; }
     return output;
   }
   function checkTree(value, depth = 0, count = { n: 0 }) {
-    assert(depth < 70 && ++count.n < 2e5, "\uD504\uB9AC\uC14B\uC758 \uB370\uC774\uD130 \uAD6C\uC870\uAC00 \uB108\uBB34 \uD07D\uB2C8\uB2E4.");
+    assert2(depth < 70 && ++count.n < 2e5, "\uD504\uB9AC\uC14B\uC758 \uB370\uC774\uD130 \uAD6C\uC870\uAC00 \uB108\uBB34 \uD07D\uB2C8\uB2E4.");
     if (!value || typeof value !== "object") return;
     for (const [k, v] of Object.entries(value)) {
-      assert(!["__proto__", "constructor", "prototype"].includes(k), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uD504\uB9AC\uC14B \uD0A4: " + k);
+      assert2(!["__proto__", "constructor", "prototype"].includes(k), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uD504\uB9AC\uC14B \uD0A4: " + k);
       checkTree(v, depth + 1, count);
     }
   }
   var allowed = ["name", "description", "mainPrompt", "jailbreak", "jailbreakToggle", "chainOfThought", "globalNote", "promptTemplate", "formatingOrder", "customPromptTemplateToggle", "templateDefaultVariables", "promptSettings", "promptBlockOverlay", "moduleIntergration", "regex"];
   function normalizePreset(raw) {
-    assert(raw && typeof raw === "object" && !Array.isArray(raw), "\uD504\uB9AC\uC14B \uAC1D\uCCB4\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    assert2(raw && typeof raw === "object" && !Array.isArray(raw), "\uD504\uB9AC\uC14B \uAC1D\uCCB4\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
     checkTree(raw);
-    assert(["promptTemplate", "mainPrompt", "formatingOrder", "customPromptTemplateToggle"].some((k) => Object.hasOwn(raw, k)), "\uD504\uB86C\uD504\uD2B8 \uD504\uB9AC\uC14B \uD544\uB4DC\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(["promptTemplate", "mainPrompt", "formatingOrder", "customPromptTemplateToggle"].some((k) => Object.hasOwn(raw, k)), "\uD504\uB86C\uD504\uD2B8 \uD504\uB9AC\uC14B \uD544\uB4DC\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
     const result = {};
-    for (const k of allowed) if (Object.hasOwn(raw, k)) result[k] = clone(raw[k]);
+    for (const k of allowed) if (Object.hasOwn(raw, k)) result[k] = clone2(raw[k]);
     for (const k of ["name", "description", "mainPrompt", "jailbreak", "globalNote", "customPromptTemplateToggle", "templateDefaultVariables", "moduleIntergration"]) {
       if (result[k] === void 0) result[k] = "";
-      assert(typeof result[k] === "string", "\uD504\uB9AC\uC14B \uBB38\uC790\uC5F4 \uD615\uC2DD \uC624\uB958: " + k);
+      assert2(typeof result[k] === "string", "\uD504\uB9AC\uC14B \uBB38\uC790\uC5F4 \uD615\uC2DD \uC624\uB958: " + k);
     }
     result.name ||= "\uAC00\uC838\uC628 \uD504\uB9AC\uC14B";
-    for (const k of ["jailbreakToggle", "chainOfThought"]) if (k in result) assert(typeof result[k] === "boolean", "\uD504\uB86C\uD504\uD2B8 \uD65C\uC131\uD654 \uC124\uC815 \uD615\uC2DD \uC624\uB958: " + k);
-    if (result.regex !== void 0) assert(Array.isArray(result.regex), "\uD504\uB9AC\uC14B \uC815\uADDC\uC2DD\uC740 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
-    if (result.promptBlockOverlay !== void 0) assert(result.promptBlockOverlay && typeof result.promptBlockOverlay === "object" && !Array.isArray(result.promptBlockOverlay), "\uC624\uBC84\uB808\uC774 \uC124\uC815\uC740 \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
-    if (result.promptSettings !== void 0) assert(result.promptSettings && typeof result.promptSettings === "object" && !Array.isArray(result.promptSettings), "\uD504\uB86C\uD504\uD2B8 \uC635\uC158\uC740 \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+    for (const k of ["jailbreakToggle", "chainOfThought"]) if (k in result) assert2(typeof result[k] === "boolean", "\uD504\uB86C\uD504\uD2B8 \uD65C\uC131\uD654 \uC124\uC815 \uD615\uC2DD \uC624\uB958: " + k);
+    if (result.regex !== void 0) assert2(Array.isArray(result.regex), "\uD504\uB9AC\uC14B \uC815\uADDC\uC2DD\uC740 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+    if (result.promptBlockOverlay !== void 0) assert2(result.promptBlockOverlay && typeof result.promptBlockOverlay === "object" && !Array.isArray(result.promptBlockOverlay), "\uC624\uBC84\uB808\uC774 \uC124\uC815\uC740 \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+    if (result.promptSettings !== void 0) assert2(result.promptSettings && typeof result.promptSettings === "object" && !Array.isArray(result.promptSettings), "\uD504\uB86C\uD504\uD2B8 \uC635\uC158\uC740 \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
     if (result.promptTemplate == null) result.promptTemplate = legacyBlocks(result);
-    assert(Array.isArray(result.promptTemplate) && result.promptTemplate.length <= 500, "\uD504\uB86C\uD504\uD2B8 \uBE14\uB85D\uC740 500\uAC1C \uC774\uD558 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+    assert2(Array.isArray(result.promptTemplate) && result.promptTemplate.length <= 500, "\uD504\uB86C\uD504\uD2B8 \uBE14\uB85D\uC740 500\uAC1C \uC774\uD558 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
     for (const b of result.promptTemplate) {
-      assert(b && typeof b === "object" && !Array.isArray(b) && typeof b.type === "string", "\uC798\uBABB\uB41C \uD504\uB86C\uD504\uD2B8 \uBE14\uB85D\uC785\uB2C8\uB2E4.");
-      for (const k of ["text", "innerFormat", "defaultText", "name"]) if (k in b) assert(typeof b[k] === "string", "\uBE14\uB85D \uBB38\uC790\uC5F4 \uD615\uC2DD \uC624\uB958: " + k);
-      if ("enabled" in b) assert(typeof b.enabled === "boolean", "\uBE14\uB85D \uD65C\uC131\uD654 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(b && typeof b === "object" && !Array.isArray(b) && typeof b.type === "string", "\uC798\uBABB\uB41C \uD504\uB86C\uD504\uD2B8 \uBE14\uB85D\uC785\uB2C8\uB2E4.");
+      for (const k of ["text", "innerFormat", "defaultText", "name"]) if (k in b) assert2(typeof b[k] === "string", "\uBE14\uB85D \uBB38\uC790\uC5F4 \uD615\uC2DD \uC624\uB958: " + k);
+      if ("enabled" in b) assert2(typeof b.enabled === "boolean", "\uBE14\uB85D \uD65C\uC131\uD654 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     }
-    assert(bytes(JSON.stringify(result)) <= PRESET_LIMIT, "\uD504\uB9AC\uC14B\uC774 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(bytes(JSON.stringify(result)) <= PRESET_LIMIT, "\uD504\uB9AC\uC14B\uC774 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     return result;
   }
   function legacyBlocks(p) {
     const order = p.formatingOrder ?? ["main", "description", "personaPrompt", "lorebook", "chats", "lastChat", "globalNote", "authorNote"];
-    assert(Array.isArray(order), "\uAD6C\uD615 \uD504\uB86C\uD504\uD2B8 \uC21C\uC11C\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(Array.isArray(order), "\uAD6C\uD615 \uD504\uB86C\uD504\uD2B8 \uC21C\uC11C\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     return order.map((type) => {
       if (["main", "jailbreak", "globalNote"].includes(type)) return { type: "plain", type2: type === "jailbreak" ? "normal" : type, name: type, role: "system", text: p[type === "main" ? "mainPrompt" : type] ?? "" };
       if (type === "chats") return { type: "chat", rangeStart: 0, rangeEnd: -1 };
@@ -16060,7 +16644,7 @@ details[open] > summary { margin-bottom: 8px; }
     });
   }
   function decodePreset(data, name = "preset.risup") {
-    assert(data instanceof Uint8Array && data.length <= PRESET_LIMIT, "\uD504\uB9AC\uC14B \uD30C\uC77C\uC740 32MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(data instanceof Uint8Array && data.length <= PRESET_LIMIT, "\uD504\uB9AC\uC14B \uD30C\uC77C\uC740 32MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
     let raw;
     if (/\.(risup|risupreset)$/i.test(name)) {
       const packed = /\.risup$/i.test(name) ? data.map((x) => rpackMap[x + 256]) : data;
@@ -16070,9 +16654,9 @@ details[open] > summary { margin-bottom: 8px; }
       } catch (error) {
         throw new Error("\uD504\uB9AC\uC14B \uC555\uCD95\xB7MessagePack\uC744 \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: " + error.message);
       }
-      assert(wrapper && [0, 2].includes(wrapper.presetVersion) && wrapper.type === "preset", "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uD504\uB9AC\uC14B \uD30C\uC77C \uBC84\uC804\uC785\uB2C8\uB2E4.");
+      assert2(wrapper && [0, 2].includes(wrapper.presetVersion) && wrapper.type === "preset", "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uD504\uB9AC\uC14B \uD30C\uC77C \uBC84\uC804\uC785\uB2C8\uB2E4.");
       const encrypted = wrapper.preset ?? wrapper.pres;
-      assert(encrypted instanceof Uint8Array && encrypted.length <= PRESET_LIMIT, "\uC554\uD638\uD654\uB41C \uD504\uB9AC\uC14B \uBCF8\uBB38\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(encrypted instanceof Uint8Array && encrypted.length <= PRESET_LIMIT, "\uC554\uD638\uD654\uB41C \uD504\uB9AC\uC14B \uBCF8\uBB38\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       try {
         raw = (0, import_index_no_eval.decode)(gcm(key, new Uint8Array(12)).decrypt(encrypted));
       } catch {
@@ -16242,7 +16826,7 @@ details[open] > summary { margin-bottom: 8px; }
     return stack.length ? stack.pop() : 0;
   }
   function calculatePreset(source, { variables: variables2 = {}, globals = {} } = {}) {
-    assert(source.length <= 65536, "CBS \uACC4\uC0B0\uC2DD\uC740 65,536\uC790 \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(source.length <= 65536, "CBS \uACC4\uC0B0\uC2DD\uC740 65,536\uC790 \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
     const read = (map, key2) => {
       const n = parseFloat(Object.hasOwn(map, key2) ? map[key2] : "");
       return Number.isNaN(n) ? "0" : String(n);
@@ -16251,7 +16835,7 @@ details[open] > summary { margin-bottom: 8px; }
     const depth = [""];
     for (const char of source) {
       if (char === "(") {
-        assert(depth.length < 50, "CBS \uACC4\uC0B0\uC2DD \uAD04\uD638 \uC911\uCCA9\uC774 \uB108\uBB34 \uAE4A\uC2B5\uB2C8\uB2E4.");
+        assert2(depth.length < 50, "CBS \uACC4\uC0B0\uC2DD \uAD04\uD638 \uC911\uCCA9\uC774 \uB108\uBB34 \uAE4A\uC2B5\uB2C8\uB2E4.");
         depth.push("");
       } else if (char === ")" && depth.length > 1) {
         const value = execute(depth.pop());
@@ -16265,43 +16849,43 @@ details[open] > summary { margin-bottom: 8px; }
   var MODULE_LIMIT = PROMPT_BYTES_LIMIT;
   var badKeys = ["__proto__", "constructor", "prototype"];
   function tree(value, depth = 0, count = { n: 0 }) {
-    assert(depth < 70 && ++count.n < 2e5, "\uBAA8\uB4C8 \uB370\uC774\uD130 \uAD6C\uC870\uAC00 \uB108\uBB34 \uD07D\uB2C8\uB2E4.");
+    assert2(depth < 70 && ++count.n < 2e5, "\uBAA8\uB4C8 \uB370\uC774\uD130 \uAD6C\uC870\uAC00 \uB108\uBB34 \uD07D\uB2C8\uB2E4.");
     if (value && typeof value === "object") for (const [key2, item] of Object.entries(value)) {
-      assert(!badKeys.includes(key2), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uBAA8\uB4C8 \uD0A4: " + key2);
+      assert2(!badKeys.includes(key2), "\uD5C8\uC6A9\uD558\uC9C0 \uC54A\uB294 \uBAA8\uB4C8 \uD0A4: " + key2);
       tree(item, depth + 1, count);
     }
   }
   function normalizeModule(raw) {
-    assert(raw && typeof raw === "object" && !Array.isArray(raw), "\uC124\uCE58 \uBAA8\uB4C8 \uAC1D\uCCB4\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
-    assert(typeof raw.id === "string" && raw.id.trim() && !badKeys.includes(raw.id), "\uBAA8\uB4C8 ID\uAC00 \uC5C6\uAC70\uB098 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(raw && typeof raw === "object" && !Array.isArray(raw), "\uC124\uCE58 \uBAA8\uB4C8 \uAC1D\uCCB4\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+    assert2(typeof raw.id === "string" && raw.id.trim() && !badKeys.includes(raw.id), "\uBAA8\uB4C8 ID\uAC00 \uC5C6\uAC70\uB098 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     const result = {};
     for (const key2 of ["id", "name", "namespace", "description", "customModuleToggle", "cjs", "backgroundEmbedding"]) {
       const value = raw[key2] ?? "";
-      assert(typeof value === "string", "\uBAA8\uB4C8 \uBB38\uC790\uC5F4 \uD615\uC2DD \uC624\uB958: " + key2);
+      assert2(typeof value === "string", "\uBAA8\uB4C8 \uBB38\uC790\uC5F4 \uD615\uC2DD \uC624\uB958: " + key2);
       result[key2] = value;
     }
     result.name ||= result.id;
     for (const key2 of ["lorebook", "regex", "trigger", "assets"]) {
       const value = raw[key2] ?? [];
-      assert(Array.isArray(value) && value.length <= 3e3, "\uBAA8\uB4C8 \uBC30\uC5F4 \uD615\uC2DD \uB610\uB294 \uAC1C\uC218 \uC624\uB958: " + key2);
+      assert2(Array.isArray(value) && value.length <= 3e3, "\uBAA8\uB4C8 \uBC30\uC5F4 \uD615\uC2DD \uB610\uB294 \uAC1C\uC218 \uC624\uB958: " + key2);
       result[key2] = value;
     }
     if (raw.mcp != null) result.mcp = raw.mcp;
     tree(result);
-    assert(bytes(JSON.stringify(result)) <= MODULE_LIMIT, "\uBAA8\uB4C8 \uD55C \uAC1C\uC758 \uB370\uC774\uD130\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
-    for (const entry of result.lorebook) assert(entry && typeof entry === "object" && !Array.isArray(entry) && typeof entry.content === "string", "\uBAA8\uB4C8 \uB85C\uC5B4\uBD81 \uBCF8\uBB38\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    for (const asset of result.assets) assert(Array.isArray(asset) && typeof asset[0] === "string", "\uBAA8\uB4C8 \uC5D0\uC14B \uC774\uB984 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
-    return clone(result);
+    assert2(bytes(JSON.stringify(result)) <= MODULE_LIMIT, "\uBAA8\uB4C8 \uD55C \uAC1C\uC758 \uB370\uC774\uD130\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    for (const entry of result.lorebook) assert2(entry && typeof entry === "object" && !Array.isArray(entry) && typeof entry.content === "string", "\uBAA8\uB4C8 \uB85C\uC5B4\uBD81 \uBCF8\uBB38\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    for (const asset of result.assets) assert2(Array.isArray(asset) && typeof asset[0] === "string", "\uBAA8\uB4C8 \uC5D0\uC14B \uC774\uB984 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    return clone2(result);
   }
   function normalizeModules(raw = []) {
-    assert(Array.isArray(raw) && raw.length <= 100, "\uC120\uD0DD \uBAA8\uB4C8\uC740 100\uAC1C \uC774\uD558 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
+    assert2(Array.isArray(raw) && raw.length <= 100, "\uC120\uD0DD \uBAA8\uB4C8\uC740 100\uAC1C \uC774\uD558 \uBC30\uC5F4\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.");
     const modules = raw.map(normalizeModule), ids = /* @__PURE__ */ new Set();
     for (const module of modules) {
-      assert(!ids.has(module.id), "\uC120\uD0DD \uBAA8\uB4C8 ID\uAC00 \uC911\uBCF5\uB429\uB2C8\uB2E4: " + module.id);
+      assert2(!ids.has(module.id), "\uC120\uD0DD \uBAA8\uB4C8 ID\uAC00 \uC911\uBCF5\uB429\uB2C8\uB2E4: " + module.id);
       ids.add(module.id);
     }
-    assert(modules.reduce((n, module) => n + module.lorebook.length, 0) <= 3e3, "\uC120\uD0DD \uBAA8\uB4C8\uC758 \uB85C\uC5B4\uBD81 \uD569\uACC4\uB294 3,000\uAC1C \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
-    assert(bytes(JSON.stringify(modules)) <= MODULE_LIMIT, "\uC120\uD0DD \uBAA8\uB4C8 \uD569\uACC4\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(modules.reduce((n, module) => n + module.lorebook.length, 0) <= 3e3, "\uC120\uD0DD \uBAA8\uB4C8\uC758 \uB85C\uC5B4\uBD81 \uD569\uACC4\uB294 3,000\uAC1C \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(bytes(JSON.stringify(modules)) <= MODULE_LIMIT, "\uC120\uD0DD \uBAA8\uB4C8 \uD569\uACC4\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     return modules;
   }
   function moduleOptions(state, module) {
@@ -16309,12 +16893,12 @@ details[open] > summary { margin-bottom: 8px; }
     return { skipRuntime: false, excludedLore: [], relaxConditions: false, ...own };
   }
   function validateModuleOptions(state) {
-    assert(state.moduleOptions && typeof state.moduleOptions === "object" && !Array.isArray(state.moduleOptions), "\uBAA8\uB4C8 \uC801\uC6A9 \uC124\uC815\uC740 \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+    assert2(state.moduleOptions && typeof state.moduleOptions === "object" && !Array.isArray(state.moduleOptions), "\uBAA8\uB4C8 \uC801\uC6A9 \uC124\uC815\uC740 \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
     tree(state.moduleOptions);
     const result = {};
     for (const module of state.modules) {
       const value = moduleOptions(state, module);
-      assert(typeof value.skipRuntime === "boolean" && typeof value.relaxConditions === "boolean" && Array.isArray(value.excludedLore) && value.excludedLore.every((i) => Number.isInteger(i) && i >= 0 && i < module.lorebook.length), "\uBAA8\uB4C8 \uC801\uC6A9 \uC124\uC815\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: " + module.name);
+      assert2(typeof value.skipRuntime === "boolean" && typeof value.relaxConditions === "boolean" && Array.isArray(value.excludedLore) && value.excludedLore.every((i) => Number.isInteger(i) && i >= 0 && i < module.lorebook.length), "\uBAA8\uB4C8 \uC801\uC6A9 \uC124\uC815\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: " + module.name);
       result[module.id] = { skipRuntime: value.skipRuntime, excludedLore: [...new Set(value.excludedLore)], relaxConditions: value.relaxConditions };
     }
     return result;
@@ -16352,15 +16936,15 @@ details[open] > summary { margin-bottom: 8px; }
   }
   var presetRegexProfile = (regex) => moduleRuntimeProfile({ regex, trigger: [], cjs: "", backgroundEmbedding: "" });
   async function readInstalledModules(api2) {
-    assert(typeof api2.getDatabase === "function", "\uC774 \uD638\uC2A4\uD2B8\uC5D0\uB294 \uC124\uCE58 \uBAA8\uB4C8 \uC870\uD68C API\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    assert2(typeof api2.getDatabase === "function", "\uC774 \uD638\uC2A4\uD2B8\uC5D0\uB294 \uC124\uCE58 \uBAA8\uB4C8 \uC870\uD68C API\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
     const db = await api2.getDatabase(["modules"]);
-    assert(db && Array.isArray(db.modules), "\uC124\uCE58 \uBAA8\uB4C8 \uC870\uD68C \uAD8C\uD55C\uC774 \uD544\uC694\uD558\uAC70\uB098 \uD638\uC2A4\uD2B8\uAC00 modules \uC870\uD68C\uB97C \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(db && Array.isArray(db.modules), "\uC124\uCE58 \uBAA8\uB4C8 \uC870\uD68C \uAD8C\uD55C\uC774 \uD544\uC694\uD558\uAC70\uB098 \uD638\uC2A4\uD2B8\uAC00 modules \uC870\uD68C\uB97C \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     const seen = /* @__PURE__ */ new Set();
     return db.modules.filter((module) => module && typeof module.id === "string" && !seen.has(module.id) && seen.add(module.id));
   }
   function selectInstalledModules(state, catalog, ids) {
     const wanted = new Set(ids);
-    assert([...wanted].every((id) => catalog.some((m) => m.id === id)), "\uC124\uCE58 \uBAA9\uB85D\uC5D0 \uC5C6\uB294 \uBAA8\uB4C8\uC744 \uC120\uD0DD\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2([...wanted].every((id) => catalog.some((m) => m.id === id)), "\uC124\uCE58 \uBAA9\uB85D\uC5D0 \uC5C6\uB294 \uBAA8\uB4C8\uC744 \uC120\uD0DD\uD588\uC2B5\uB2C8\uB2E4.");
     const modules = normalizeModules(catalog.filter((module) => wanted.has(module.id))), options = {};
     for (const module of modules) {
       const previous = (state.modules ?? []).find((old) => old.id === module.id);
@@ -16374,22 +16958,22 @@ details[open] > summary { margin-bottom: 8px; }
     return { schemaVersion: 1, mode: "direct", preset: null, modules: [], moduleOptions: {}, values: {}, selected: 0, pane: "blocks", environment: { userName: "\uC0AC\uC6A9\uC790", persona: "", authorNote: "", memory: "", globals: {} }, excluded: { regex: false, modules: false, overlay: false } };
   }
   function validatePresetState(raw) {
-    assert(raw?.schemaVersion === 1 && ["direct", "preset"].includes(raw.mode), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uACF5\uBC29 \uD504\uB9AC\uC14B \uC124\uC815\uC785\uB2C8\uB2E4.");
-    const result = { ...newPresetState(), ...clone(raw) };
+    assert2(raw?.schemaVersion === 1 && ["direct", "preset"].includes(raw.mode), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uACF5\uBC29 \uD504\uB9AC\uC14B \uC124\uC815\uC785\uB2C8\uB2E4.");
+    const result = { ...newPresetState(), ...clone2(raw) };
     if (result.preset) result.preset = normalizePreset(result.preset);
-    assert(result.values && typeof result.values === "object" && !Array.isArray(result.values), "\uD1A0\uAE00 \uAC12 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(result.values && typeof result.values === "object" && !Array.isArray(result.values), "\uD1A0\uAE00 \uAC12 \uD615\uC2DD\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     result.environment = { ...newPresetState().environment, ...result.environment };
-    for (const key2 of ["userName", "persona", "authorNote", "memory"]) assert(typeof result.environment[key2] === "string", "\uD504\uB9AC\uC14B \uCC38\uACE0\uC790\uB8CC \uD615\uC2DD \uC624\uB958: " + key2);
-    assert(result.environment.globals && typeof result.environment.globals === "object" && !Array.isArray(result.environment.globals), "\uCD94\uAC00 \uC804\uC5ED \uBCC0\uC218\uB294 JSON \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+    for (const key2 of ["userName", "persona", "authorNote", "memory"]) assert2(typeof result.environment[key2] === "string", "\uD504\uB9AC\uC14B \uCC38\uACE0\uC790\uB8CC \uD615\uC2DD \uC624\uB958: " + key2);
+    assert2(result.environment.globals && typeof result.environment.globals === "object" && !Array.isArray(result.environment.globals), "\uCD94\uAC00 \uC804\uC5ED \uBCC0\uC218\uB294 JSON \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
     for (const values of [result.values, result.environment.globals]) for (const [key2, value] of Object.entries(values)) {
-      assert(!["__proto__", "constructor", "prototype"].includes(key2) && typeof value === "string", "\uBCC0\uC218\uC758 \uD0A4\xB7\uAC12\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(!["__proto__", "constructor", "prototype"].includes(key2) && typeof value === "string", "\uBCC0\uC218\uC758 \uD0A4\xB7\uAC12\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     }
     result.excluded = { ...newPresetState().excluded, ...result.excluded };
-    for (const key2 of ["regex", "modules", "overlay"]) assert(typeof result.excluded[key2] === "boolean", "\uC81C\uC678 \uC124\uC815\uC740 \uCC38/\uAC70\uC9D3\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4: " + key2);
+    for (const key2 of ["regex", "modules", "overlay"]) assert2(typeof result.excluded[key2] === "boolean", "\uC81C\uC678 \uC124\uC815\uC740 \uCC38/\uAC70\uC9D3\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4: " + key2);
     result.modules = normalizeModules(result.modules ?? []);
     result.moduleOptions ??= {};
     result.moduleOptions = validateModuleOptions(result);
-    assert(bytes(JSON.stringify(result)) <= PRESET_LIMIT * 2, "\uD504\uB9AC\uC14B \uC791\uC5C5 \uC0C1\uD0DC\uAC00 \uB108\uBB34 \uD07D\uB2C8\uB2E4.");
+    assert2(bytes(JSON.stringify(result)) <= PRESET_LIMIT * 2, "\uD504\uB9AC\uC14B \uC791\uC5C5 \uC0C1\uD0DC\uAC00 \uB108\uBB34 \uD07D\uB2C8\uB2E4.");
     return result;
   }
   function toggleDefinitions(preset, modules = []) {
@@ -16397,12 +16981,12 @@ details[open] > summary { margin-bottom: 8px; }
     for (const source of [{ name: "\uD504\uB9AC\uC14B", text: preset?.customPromptTemplateToggle ?? "", preset: true }, ...modules.map((m) => ({ name: m.name, text: m.customModuleToggle }))]) {
       const tree2 = parseToggleTree(source.text), names = /* @__PURE__ */ new Set(), duplicates = /* @__PURE__ */ new Set();
       for (const d of tree2.definitions) {
-        assert(!names.has(d.key), "\uC911\uBCF5 \uD1A0\uAE00 \uD0A4: " + d.rawKey + " (" + source.name + ")");
+        assert2(!names.has(d.key), "\uC911\uBCF5 \uD1A0\uAE00 \uD0A4: " + d.rawKey + " (" + source.name + ")");
         names.add(d.key);
-        assert(!/[{}\r\n]/.test(d.key) && !d.key.includes("::"), "\uD1A0\uAE00 \uD0A4\uC5D0 \uC911\uAD04\uD638\xB7\uC904\uBC14\uAFC8\xB7::\uB97C \uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+        assert2(!/[{}\r\n]/.test(d.key) && !d.key.includes("::"), "\uD1A0\uAE00 \uD0A4\uC5D0 \uC911\uAD04\uD638\xB7\uC904\uBC14\uAFC8\xB7::\uB97C \uC0AC\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
         const previous = known.get(d.key);
         if (previous) {
-          assert(previous.type === d.type && JSON.stringify(previous.options) === JSON.stringify(d.options), "\uD504\uB9AC\uC14B\xB7\uBAA8\uB4C8 \uAC04 \uD1A0\uAE00 \uD615\uC2DD \uCDA9\uB3CC: " + d.rawKey);
+          assert2(previous.type === d.type && JSON.stringify(previous.options) === JSON.stringify(d.options), "\uD504\uB9AC\uC14B\xB7\uBAA8\uB4C8 \uAC04 \uD1A0\uAE00 \uD615\uC2DD \uCDA9\uB3CC: " + d.rawKey);
           previous.sources.push(source.name);
           duplicates.add(d);
         } else {
@@ -16416,24 +17000,24 @@ details[open] > summary { margin-bottom: 8px; }
       if (source.preset) items.push(...children);
       else if (children.length) items.push({ type: "group", label: "\uBAA8\uB4C8 \xB7 " + source.name, children });
     }
-    assert(definitions.length <= 300, "\uD504\uB9AC\uC14B\uACFC \uBAA8\uB4C8\uC744 \uD569\uCCD0 \uD1A0\uAE00\uC740 300\uAC1C \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(definitions.length <= 300, "\uD504\uB9AC\uC14B\uACFC \uBAA8\uB4C8\uC744 \uD569\uCCD0 \uD1A0\uAE00\uC740 300\uAC1C \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
     return { items, definitions };
   }
   function presetValues(state) {
     const r = { ...state.environment.globals };
     for (const d of toggleDefinitions(state.preset, activeModules(state)).definitions) {
       const value = state.values[d.key] ?? toggleDefault(d);
-      if (d.type === "switch") assert(["0", "1"].includes(value), "\uC2A4\uC704\uCE58 \uD1A0\uAE00 \uAC12\uC740 0/1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4: " + d.rawKey);
-      if (d.type === "select") assert(/^\d+$/.test(value) && Number(value) < d.options.length, "\uC120\uD0DD\uD615 \uD1A0\uAE00 \uAC12\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: " + d.rawKey);
+      if (d.type === "switch") assert2(["0", "1"].includes(value), "\uC2A4\uC704\uCE58 \uD1A0\uAE00 \uAC12\uC740 0/1\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4: " + d.rawKey);
+      if (d.type === "select") assert2(/^\d+$/.test(value) && Number(value) < d.options.length, "\uC120\uD0DD\uD615 \uD1A0\uAE00 \uAC12\uC774 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: " + d.rawKey);
       r[d.key] = value;
     }
     return r;
   }
   function tokenize(source) {
-    assert(source.length <= MAX_INPUT_CHARS, "\uBE14\uB85D \uC6D0\uBB38\uC774 10,000,000\uC790\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(source.length <= MAX_INPUT_CHARS, "\uBE14\uB85D \uC6D0\uBB38\uC774 10,000,000\uC790\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     let position = 0, count = 0;
     function pieces(depth, inMacro) {
-      assert(depth < 50, "CBS \uC911\uCCA9\uC774 \uB108\uBB34 \uAE4A\uC2B5\uB2C8\uB2E4.");
+      assert2(depth < 50, "CBS \uC911\uCCA9\uC774 \uB108\uBB34 \uAE4A\uC2B5\uB2C8\uB2E4.");
       const parts = [[]];
       let text = "";
       const flush = () => {
@@ -16443,7 +17027,7 @@ details[open] > summary { margin-bottom: 8px; }
         }
       };
       while (position < source.length) {
-        assert(++count <= MAX_INPUT_CHARS + 1, "CBS \uCC98\uB9AC \uD55C\uB3C4\uC5D0 \uB3C4\uB2EC\uD588\uC2B5\uB2C8\uB2E4.");
+        assert2(++count <= MAX_INPUT_CHARS + 1, "CBS \uCC98\uB9AC \uD55C\uB3C4\uC5D0 \uB3C4\uB2EC\uD588\uC2B5\uB2C8\uB2E4.");
         if (source.startsWith("{{", position)) {
           flush();
           position += 2;
@@ -16462,24 +17046,24 @@ details[open] > summary { margin-bottom: 8px; }
         }
       }
       flush();
-      assert(!inMacro, "CBS \uB2EB\uB294 \uC911\uAD04\uD638\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(!inMacro, "CBS \uB2EB\uB294 \uC911\uAD04\uD638\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
       return parts;
     }
     const nodes = pieces(0, false)[0];
     let cursor = 0;
     function group(closing, depth = 0) {
-      assert(depth < 50, "CBS \uBE14\uB85D \uC911\uCCA9\uC774 \uB108\uBB34 \uAE4A\uC2B5\uB2C8\uB2E4.");
+      assert2(depth < 50, "CBS \uBE14\uB85D \uC911\uCCA9\uC774 \uB108\uBB34 \uAE4A\uC2B5\uB2C8\uB2E4.");
       const children = [];
       while (cursor < nodes.length) {
         const node = nodes[cursor++], head = node.kind === "macro" ? (node.parts[0][0]?.text ?? "").trim() : "";
         if (["else", "#else", ":else"].includes(head)) {
-          assert(closing, "\uB2E8\uB3C5 else \uBB38\uC785\uB2C8\uB2E4.");
+          assert2(closing, "\uB2E8\uB3C5 else \uBB38\uC785\uB2C8\uB2E4.");
           const before = children.at(-1), after = nodes[cursor];
           const elseLine = head === ":else" && closing === "when" && (!before || before.kind === "text" && /(?:^|\n)[ \t]*$/.test(before.text)) && (!after || after.kind === "text" && /^[ \t]*(?:\r?\n|$)/.test(after.text));
           return { children, otherwise: true, elseLine };
         }
         if (head.startsWith("/") && !head.startsWith("//")) {
-          assert(closing, "\uC5F4\uB9B0 CBS \uBE14\uB85D\uC774 \uC5C6\uB294 \uB2EB\uB294 \uD0DC\uADF8\uC785\uB2C8\uB2E4: " + head);
+          assert2(closing, "\uC5F4\uB9B0 CBS \uBE14\uB85D\uC774 \uC5C6\uB294 \uB2EB\uB294 \uD0DC\uADF8\uC785\uB2C8\uB2E4: " + head);
           return { children, otherwise: false };
         }
         if (head.startsWith("#")) {
@@ -16488,7 +17072,7 @@ details[open] > summary { margin-bottom: 8px; }
           children.push({ kind: "block", name, opening: node, yes: first.children, no: second.children, elseLine: first.elseLine });
         } else children.push(node);
       }
-      assert(!closing, "CBS \uBE14\uB85D \uB2EB\uB294 \uD0DC\uADF8\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4: " + closing);
+      assert2(!closing, "CBS \uBE14\uB85D \uB2EB\uB294 \uD0DC\uADF8\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4: " + closing);
       return { children };
     }
     return group(null).children;
@@ -16498,7 +17082,7 @@ details[open] > summary { margin-bottom: 8px; }
     const stack = [...values];
     let mode = "normal";
     const global = (key2) => {
-      assert(Object.hasOwn(context.globals, key2), "\uAC12\uC774 \uC5C6\uB294 \uC804\uC5ED \uBCC0\uC218: " + key2);
+      assert2(Object.hasOwn(context.globals, key2), "\uAC12\uC774 \uC5C6\uB294 \uC804\uC5ED \uBCC0\uC218: " + key2);
       return context.globals[key2];
     };
     const local = (key2) => Object.hasOwn(context.variables, key2) ? context.variables[key2] : "null";
@@ -16506,7 +17090,7 @@ details[open] > summary { margin-bottom: 8px; }
       const b = stack.pop(), op = stack.pop();
       let value;
       const left = () => {
-        assert(stack.length, "CBS \uC870\uAC74\uC2DD\uC758 \uC67C\uCABD \uAC12\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: " + op);
+        assert2(stack.length, "CBS \uC870\uAC74\uC2DD\uC758 \uC67C\uCABD \uAC12\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: " + op);
         return stack.pop();
       };
       if (op === "keep" || op === "legacy") {
@@ -16580,7 +17164,7 @@ details[open] > summary { margin-bottom: 8px; }
       let out2 = "";
       for (const node of list) {
         out2 += one(node);
-        assert(out2.length <= MAX_INPUT_CHARS, "CBS \uCD9C\uB825 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+        assert2(out2.length <= MAX_INPUT_CHARS, "CBS \uCD9C\uB825 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
       }
       return out2;
     };
@@ -16594,7 +17178,7 @@ details[open] > summary { margin-bottom: 8px; }
       if (node.kind === "block") {
         let active, mode = node.name === "if_pure" ? "keep" : "legacy";
         try {
-          assert(["if", "if_pure", "when"].includes(node.name), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 CBS \uBE14\uB85D: #" + node.name);
+          assert2(["if", "if_pure", "when"].includes(node.name), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 CBS \uBE14\uB85D: #" + node.name);
           if (node.name === "when") {
             const values = node.opening.parts.length > 1 ? node.opening.parts.slice(1).map(part) : [part(node.opening.parts[0]).replace(/^#when\s*/, "")];
             ({ active, mode } = whenCondition(values, context));
@@ -16624,52 +17208,52 @@ details[open] > summary { margin-bottom: 8px; }
       }
       if (head.startsWith("? ")) return calculatePreset(head.slice(2), context);
       if (name === "calc") {
-        assert(args.length === 1, "calc \uC778\uC790 \uC624\uB958");
+        assert2(args.length === 1, "calc \uC778\uC790 \uC624\uB958");
         return calculatePreset(args[0], context);
       }
       if (head.startsWith("//") || head.startsWith("!")) return "";
       if (Object.hasOwn(context.fields, name)) {
-        assert(!args.length, "\uC778\uC790 \uC5C6\uB294 CBS \uD45C\uAE30\uC785\uB2C8\uB2E4: " + head);
+        assert2(!args.length, "\uC778\uC790 \uC5C6\uB294 CBS \uD45C\uAE30\uC785\uB2C8\uB2E4: " + head);
         if (name === "lorebook" && context.loreUsage) context.loreUsage.used = true;
         return context.fields[name];
       }
       if (["moduleenabled", "module_enabled"].includes(name)) {
-        assert(args.length === 1, "moduleenabled \uC778\uC790 \uC624\uB958");
+        assert2(args.length === 1, "moduleenabled \uC778\uC790 \uC624\uB958");
         return (context.modules ?? []).some((m) => m.namespace === args[0]) ? "1" : "0";
       }
       if (["moduleassetlist", "module_assetlist"].includes(name)) {
-        assert(args.length === 1, "moduleassetlist \uC778\uC790 \uC624\uB958");
+        assert2(args.length === 1, "moduleassetlist \uC778\uC790 \uC624\uB958");
         const module = (context.modules ?? []).find((m) => m.namespace === args[0]);
         return module ? JSON.stringify(module.assets.map((a) => a[0].replace(/::/g, "\\u003A\\u003A"))) : "";
       }
       if (name === "getglobalvar") {
-        assert(args.length === 1, "getglobalvar \uC778\uC790 \uC624\uB958");
-        assert(Object.hasOwn(context.globals, args[0]), "\uAC12\uC774 \uC5C6\uB294 \uC804\uC5ED \uBCC0\uC218: " + args[0] + " (\uD1A0\uAE00 \uB610\uB294 \uCD94\uAC00 \uC804\uC5ED \uBCC0\uC218\uC5D0\uC11C \uC124\uC815\uD558\uC138\uC694)");
+        assert2(args.length === 1, "getglobalvar \uC778\uC790 \uC624\uB958");
+        assert2(Object.hasOwn(context.globals, args[0]), "\uAC12\uC774 \uC5C6\uB294 \uC804\uC5ED \uBCC0\uC218: " + args[0] + " (\uD1A0\uAE00 \uB610\uB294 \uCD94\uAC00 \uC804\uC5ED \uBCC0\uC218\uC5D0\uC11C \uC124\uC815\uD558\uC138\uC694)");
         return context.globals[args[0]];
       }
       if (name === "getvar") {
-        assert(args.length === 1, "getvar \uC778\uC790 \uC624\uB958");
+        assert2(args.length === 1, "getvar \uC778\uC790 \uC624\uB958");
         return Object.hasOwn(context.variables, args[0]) ? context.variables[args[0]] : "null";
       }
       if (["equal", "notequal", "greater", "greater_equal", "less", "less_equal"].includes(name)) {
-        assert(args.length === 2, "\uBE44\uAD50\uC2DD\uC5D0\uB294 \uAC12 2\uAC1C\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4: " + name);
+        assert2(args.length === 2, "\uBE44\uAD50\uC2DD\uC5D0\uB294 \uAC12 2\uAC1C\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4: " + name);
         const [a, b] = args;
         if (name === "equal") return a === b ? "1" : "0";
         if (name === "notequal") return a !== b ? "1" : "0";
         const x = Number(a), y = Number(b);
-        assert(Number.isFinite(x) && Number.isFinite(y), "\uC22B\uC790 \uBE44\uAD50\uC5D0 \uC22B\uC790\uAC00 \uC544\uB2CC \uAC12\uC774 \uC788\uC2B5\uB2C8\uB2E4.");
+        assert2(Number.isFinite(x) && Number.isFinite(y), "\uC22B\uC790 \uBE44\uAD50\uC5D0 \uC22B\uC790\uAC00 \uC544\uB2CC \uAC12\uC774 \uC788\uC2B5\uB2C8\uB2E4.");
         return { greater: x > y, greater_equal: x >= y, less: x < y, less_equal: x <= y }[name] ? "1" : "0";
       }
       if (name === "and") {
-        assert(args.length === 2, "and \uC778\uC790 \uC624\uB958");
+        assert2(args.length === 2, "and \uC778\uC790 \uC624\uB958");
         return args[0] === "1" && args[1] === "1" ? "1" : "0";
       }
       if (name === "or") {
-        assert(args.length === 2, "or \uC778\uC790 \uC624\uB958");
+        assert2(args.length === 2, "or \uC778\uC790 \uC624\uB958");
         return args[0] === "1" || args[1] === "1" ? "1" : "0";
       }
       if (name === "not") {
-        assert(args.length === 1, "not \uC778\uC790 \uC624\uB958");
+        assert2(args.length === 1, "not \uC778\uC790 \uC624\uB958");
         return args[0] === "1" ? "0" : "1";
       }
       if (name === "trim") {
@@ -16686,12 +17270,12 @@ details[open] > summary { margin-bottom: 8px; }
   }
   function renderPresetText(source, context) {
     const value = evaluate(tokenize(source), { ...context, trim: false });
-    assert(bytes(value) <= CBS_BYTES_LIMIT, "CBS \uCD9C\uB825\uC774 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(bytes(value) <= CBS_BYTES_LIMIT, "CBS \uCD9C\uB825\uC774 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     return value;
   }
   function range(block, count) {
     let start = block.rangeStart ?? 0, end = block.rangeEnd ?? "end";
-    assert(Number.isInteger(start) && (end === "end" || Number.isInteger(end)), "\uCC44\uD305 \uBC94\uC704\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+    assert2(Number.isInteger(start) && (end === "end" || Number.isInteger(end)), "\uCC44\uD305 \uBC94\uC704\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     if (start === -1e3) return [0, count];
     if (end === "end") end = count;
     if (start < 0) start = Math.max(0, count + start);
@@ -16704,7 +17288,7 @@ details[open] > summary { margin-bottom: 8px; }
   var moduleReferences = (preset) => [...new Set((preset?.moduleIntergration ?? "").split(",").map((id) => id.trim()).filter(Boolean))];
   function assemblePreset(rawState, session, task, directMessages, options = {}) {
     const state = validatePresetState(rawState), p = state.preset;
-    assert(p, "\uBA3C\uC800 \uD504\uB9AC\uC14B \uD30C\uC77C\uC744 \uAC00\uC838\uC624\uC138\uC694.");
+    assert2(p, "\uBA3C\uC800 \uD504\uB9AC\uC14B \uD30C\uC77C\uC744 \uAC00\uC838\uC624\uC138\uC694.");
     const globals = presetValues(state), variables2 = { ...parseVariables(p.templateDefaultVariables), ...parseVariables(session.draft.defaultVariables ?? "") };
     const d = session.draft, env = state.environment;
     let lore = requestLorebook(session).map(({ entry: l }) => "[" + (l.comment || l.key) + "]\n" + l.content).join("\n\n");
@@ -16747,7 +17331,7 @@ details[open] > summary { margin-bottom: 8px; }
             text = renderPresetText(decorated ? stripDecorators(entry.content) : entry.content, { ...context, lenient: true, relaxed });
             if (relaxed.length) record.relaxed = relaxed;
           } else {
-            assert(!decorated, "@@ \uC704\uCE58\xB7\uD65C\uC131\uD654 \uC9C0\uC2DC \uCC98\uB9AC\uB294 \uBBF8\uC9C0\uC6D0\uC785\uB2C8\uB2E4.");
+            assert2(!decorated, "@@ \uC704\uCE58\xB7\uD65C\uC131\uD654 \uC9C0\uC2DC \uCC98\uB9AC\uB294 \uBBF8\uC9C0\uC6D0\uC785\uB2C8\uB2E4.");
             text = renderPresetText(entry.content, context);
           }
           record.status = text ? "prepared" : "empty";
@@ -16758,7 +17342,7 @@ details[open] > summary { margin-bottom: 8px; }
           continue;
         }
         moduleSize += bytes(text);
-        assert(moduleSize <= PROMPT_BYTES_LIMIT, "\uBAA8\uB4C8 \uB85C\uC5B4\uBD81 \uC870\uB9BD \uACB0\uACFC\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+        assert2(moduleSize <= PROMPT_BYTES_LIMIT, "\uBAA8\uB4C8 \uB85C\uC5B4\uBD81 \uC870\uB9BD \uACB0\uACFC\uAC00 32MiB\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
         if (text) moduleLore.push("[\uBAA8\uB4C8 " + module.name + " \xB7 " + record.name + "]\n" + text);
       }
     }
@@ -16774,12 +17358,12 @@ details[open] > summary { margin-bottom: 8px; }
     for (const option of ["sendChatAsSystem", "sendName", "utilOverride", "customChainOfThought"]) if (p.promptSettings?.[option]) issues.push("\uBBF8\uC9C0\uC6D0 \uD504\uB86C\uD504\uD2B8 \uC635\uC158: " + option + " (\uACE0\uAE09 JSON\uC5D0\uC11C \uD574\uC81C\uD558\uC138\uC694)");
     let size = 0;
     const push = (r, content, blockIndex, current = false) => {
-      assert(role(r), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uBA54\uC2DC\uC9C0 \uC5ED\uD560: " + r);
+      assert2(role(r), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uBA54\uC2DC\uC9C0 \uC5ED\uD560: " + r);
       size += bytes(content);
-      assert(size <= PROMPT_BYTES_LIMIT, "\uC870\uB9BD\uB41C \uD504\uB86C\uD504\uD2B8\uAC00 32MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(size <= PROMPT_BYTES_LIMIT, "\uC870\uB9BD\uB41C \uD504\uB86C\uD504\uD2B8\uAC00 32MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
       if (current) userCount++;
       if (content) messages.push({ role: role(r), content });
-      assert(messages.length <= 3e3, "\uC804\uC1A1 \uBA54\uC2DC\uC9C0\uAC00 3,000\uAC1C\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(messages.length <= 3e3, "\uC804\uC1A1 \uBA54\uC2DC\uC9C0\uAC00 3,000\uAC1C\uB97C \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     };
     for (const [i, b] of p.promptTemplate.entries()) {
       const record = { index: i, name: b.name || b.type, type: b.type, status: "excluded", messages: 0 };
@@ -16791,7 +17375,7 @@ details[open] > summary { margin-bottom: 8px; }
       }
       const before = messages.length;
       try {
-        assert(!b.workshopError, b.workshopError);
+        assert2(!b.workshopError, b.workshopError);
         if (["plain", "jailbreak", "cot"].includes(b.type)) push(b.role ?? "system", renderPresetText(b.text ?? "", context), i);
         else if (b.type === "chat") {
           const [start, end] = range(b, chats.length);
@@ -16801,7 +17385,7 @@ details[open] > summary { margin-bottom: 8px; }
           let text = values[b.type];
           if (text && (b.type === "postEverything" || b.type === "authornote" && !env.authorNote)) text = renderPresetText(text, context);
           if (text && b.innerFormat) {
-            assert(b.innerFormat.includes("{{slot}}"), "\uAC10\uC2F8\uB294 \uC11C\uC2DD\uC5D0 {{slot}}\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+            assert2(b.innerFormat.includes("{{slot}}"), "\uAC10\uC2F8\uB294 \uC11C\uC2DD\uC5D0 {{slot}}\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
             text = renderPresetText(b.innerFormat, { ...context, fields: { ...context.fields, slot: text } });
           }
           push(b.role2 ?? "system", text, i);
@@ -16847,15 +17431,15 @@ details[open] > summary { margin-bottom: 8px; }
           const regex = new RegExp(`${escRe(tokStart)}(system|user|assistant)\\r?\\n([\\s\\S]*?)(?:${escRe(tokEnd)}|$)`, "g");
           let match, position = 0;
           while (match = regex.exec(safeText)) {
-            assert(!safeText.slice(position, match.index).trim(), "ChatML \uC2DC\uC791 \uD45C\uAE30 \uC55E\uC5D0 \uD574\uC11D\uD560 \uC218 \uC5C6\uB294 \uB0B4\uC6A9\uC774 \uC788\uC2B5\uB2C8\uB2E4.");
+            assert2(!safeText.slice(position, match.index).trim(), "ChatML \uC2DC\uC791 \uD45C\uAE30 \uC55E\uC5D0 \uD574\uC11D\uD560 \uC218 \uC5C6\uB294 \uB0B4\uC6A9\uC774 \uC788\uC2B5\uB2C8\uB2E4.");
             push(match[1], match[2], i);
             position = regex.lastIndex;
           }
-          assert(position > 0 && !safeText.slice(position).trim(), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 ChatML \uD615\uC2DD\uC785\uB2C8\uB2E4.");
+          assert2(position > 0 && !safeText.slice(position).trim(), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 ChatML \uD615\uC2DD\uC785\uB2C8\uB2E4.");
         } else if (b.type === "cache") {
           const depth = b.depth ?? 1, filter = b.role ?? "all";
-          assert(Number.isInteger(depth) && depth >= 0 && depth <= 3e3, "\uCE90\uC2DC \uAE4A\uC774\uB294 0~3,000 \uC815\uC218\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
-          assert(["system", "user", "assistant", "all"].includes(filter), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uCE90\uC2DC \uB300\uC0C1 \uC5ED\uD560: " + filter);
+          assert2(Number.isInteger(depth) && depth >= 0 && depth <= 3e3, "\uCE90\uC2DC \uAE4A\uC774\uB294 0~3,000 \uC815\uC218\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+          assert2(["system", "user", "assistant", "all"].includes(filter), "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uCE90\uC2DC \uB300\uC0C1 \uC5ED\uD560: " + filter);
           record.status = "metadata";
           record.targets = [];
           for (let pointer = messages.length - 1; pointer >= 0 && record.targets.length < depth; pointer--) if (filter === "all" || messages[pointer].role === filter) {
@@ -16892,7 +17476,7 @@ details[open] > summary { margin-bottom: 8px; }
   // src/modules-ui.js
   async function chooseInstalledModules(app, { references, validate, save }) {
     const session = app.s.sessionId, catalog = await readInstalledModules(app.api);
-    assert(app.s.sessionId === session, "\uC791\uC5C5\uC774 \uBC14\uB00C\uC5B4 \uBAA8\uB4C8 \uC870\uD68C\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(app.s.sessionId === session, "\uC791\uC5C5\uC774 \uBC14\uB00C\uC5B4 \uBAA8\uB4C8 \uC870\uD68C\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
     const selected = new Set((app.s.preset.modules ?? []).filter((m) => catalog.some((item) => item.id === m.id)).map((m) => m.id));
     let query = "";
     const refs = references(app.s.preset.preset);
@@ -16923,7 +17507,7 @@ details[open] > summary { margin-bottom: 8px; }
       draw();
     }, [{ label: "\uCDE8\uC18C", value: false }, { label: "\uC120\uD0DD \uBAA8\uB4C8 \uC801\uC6A9", value: true, kind: "primary" }]);
     if (!accepted) return;
-    assert(app.s.sessionId === session, "\uC791\uC5C5\uC774 \uBC14\uB00C\uC5B4 \uBAA8\uB4C8 \uC120\uD0DD\uC744 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
+    assert2(app.s.sessionId === session, "\uC791\uC5C5\uC774 \uBC14\uB00C\uC5B4 \uBAA8\uB4C8 \uC120\uD0DD\uC744 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
     const next = validate(selectInstalledModules(app.s.preset, catalog, [...selected]));
     app.s.preset = next;
     app.presetChanged();
@@ -16987,17 +17571,17 @@ details[open] > summary { margin-bottom: 8px; }
   async function importPresetFile(app) {
     const file = await app.file(".risup,.risupreset,.json,.preset");
     if (!file) return;
-    assert(file.size <= PRESET_LIMIT, "\uD504\uB9AC\uC14B \uD30C\uC77C\uC740 32MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(file.size <= PRESET_LIMIT, "\uD504\uB9AC\uC14B \uD30C\uC77C\uC740 32MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
     const id = app.s.sessionId, data = new Uint8Array(await file.arrayBuffer());
-    assert(app.s.sessionId === id, "\uC791\uC5C5\uC774 \uBC14\uB00C\uC5B4 \uD504\uB9AC\uC14B \uAC00\uC838\uC624\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(app.s.sessionId === id, "\uC791\uC5C5\uC774 \uBC14\uB00C\uC5B4 \uD504\uB9AC\uC14B \uAC00\uC838\uC624\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
     await applyImportedPreset(app, data, file.name);
   }
   async function applyImportedPreset(app, data, name) {
     const id = app.s.sessionId;
     await tick();
     const preset = decodePreset(data, name);
-    assert(app.s.sessionId === id, "\uC791\uC5C5\uC774 \uBC14\uB00C\uC5B4 \uD504\uB9AC\uC14B \uAC00\uC838\uC624\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
-    const previous = app.s.preset, modules = clone(previous.modules ?? []), moduleOptions2 = clone(previous.moduleOptions ?? {});
+    assert2(app.s.sessionId === id, "\uC791\uC5C5\uC774 \uBC14\uB00C\uC5B4 \uD504\uB9AC\uC14B \uAC00\uC838\uC624\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+    const previous = app.s.preset, modules = clone2(previous.modules ?? []), moduleOptions2 = clone2(previous.moduleOptions ?? {});
     const values = Object.fromEntries(toggleDefinitions(null, modules).definitions.filter((d) => Object.hasOwn(previous.values, d.key)).map((d) => [d.key, previous.values[d.key]]));
     const next = { ...newPresetState(), mode: "preset", preset, modules, moduleOptions: moduleOptions2, values };
     toggleDefinitions(preset, modules);
@@ -17012,7 +17596,7 @@ details[open] > summary { margin-bottom: 8px; }
   async function savePresetWorkspace(app) {
     const value = validatePresetState(app.s.preset);
     await app.store("preset-workspace", value);
-    app.savedPreset = clone(value);
+    app.savedPreset = clone2(value);
   }
   function selectModules(app) {
     return chooseInstalledModules(app, { references: moduleReferences, save: savePresetWorkspace, validate: (state) => {
@@ -17023,7 +17607,7 @@ details[open] > summary { margin-bottom: 8px; }
   }
   function exportJson(app) {
     const data = normalizePreset(app.s.preset.preset);
-    assert(!data.promptTemplate.some((b) => b.workshopError), "\uC801\uC6A9\uD558\uC9C0 \uBABB\uD55C \uC870\uAC74 \uD3B8\uC9D1\uC744 \uBA3C\uC800 \uC218\uC815\uD558\uC138\uC694.");
+    assert2(!data.promptTemplate.some((b) => b.workshopError), "\uC801\uC6A9\uD558\uC9C0 \uBABB\uD55C \uC870\uAC74 \uD3B8\uC9D1\uC744 \uBA3C\uC800 \uC218\uC815\uD558\uC138\uC694.");
     data.promptTemplate = data.promptTemplate.filter((b) => b.enabled !== false).map((b) => {
       delete b.enabled;
       delete b.workshopError;
@@ -17112,7 +17696,7 @@ details[open] > summary { margin-bottom: 8px; }
       }, { tag: "input" }), app.field("\uD398\uB974\uC18C\uB098 \uBE14\uB85D \uC785\uB825", env.persona, (v) => {
         env.persona = v;
         change();
-      }), app.field("\uC791\uAC00 \uB178\uD2B8 \uBE14\uB85D \uC785\uB825", env.authorNote, (v) => {
+      }), h("div", { class: "row" }, app.b("DB \uD398\uB974\uC18C\uB098 \uBD88\uB7EC\uC624\uAE30", () => app.showDbLibraryModal("personas"), "small", { "data-action": "preset-load-persona" })), app.field("\uC791\uAC00 \uB178\uD2B8 \uBE14\uB85D \uC785\uB825", env.authorNote, (v) => {
         env.authorNote = v;
         change();
       }), app.field("\uBA54\uBAA8\uB9AC \uBE14\uB85D \uC785\uB825 \xB7 \uBCF8\uCCB4 \uBA54\uBAA8\uB9AC\uC640 \uBCC4\uB3C4", env.memory, (v) => {
@@ -17154,7 +17738,7 @@ details[open] > summary { margin-bottom: 8px; }
       }));
       host.append(h("details", {}, h("summary", {}, "\uD504\uB86C\uD504\uD2B8 \uC635\uC158 JSON"), h("div", { class: "stack" }, app.field("\uD504\uB86C\uD504\uD2B8 \uC635\uC158", JSON.stringify(p.promptSettings ?? {}, null, 2), (v) => state.optionDraft = v, { class: "code" }), app.b("\uC635\uC158 \uC801\uC6A9", () => {
         const value = JSON.parse(state.optionDraft ?? JSON.stringify(p.promptSettings ?? {}));
-        assert(value && typeof value === "object" && !Array.isArray(value), "\uC635\uC158\uC740 JSON \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+        assert2(value && typeof value === "object" && !Array.isArray(value), "\uC635\uC158\uC740 JSON \uAC1D\uCCB4\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
         p.promptSettings = value;
         change();
         app.toast("\uC635\uC158\uC744 \uC801\uC6A9\uD588\uC2B5\uB2C8\uB2E4.");
@@ -17228,7 +17812,7 @@ details[open] > summary { margin-bottom: 8px; }
       redraw();
     };
     edit.append(h("div", { class: "row" }, app.b("\uC704\uB85C", () => move(-1), "small"), app.b("\uC544\uB798\uB85C", () => move(1), "small"), app.b("\uBCF5\uC81C", () => {
-      list.splice(i + 1, 0, clone(b));
+      list.splice(i + 1, 0, clone2(b));
       state.selected++;
       change();
       redraw();
@@ -17275,7 +17859,7 @@ details[open] > summary { margin-bottom: 8px; }
     } else edit.append(h("p", { class: "warn" }, "\uC774 \uBE14\uB85D\uC740 \uC544\uC9C1 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC0AC\uC6A9\uC744 \uB044\uAC70\uB098 \uB2E4\uB978 \uBE14\uB85D\uC73C\uB85C \uAD50\uCCB4\uD558\uC138\uC694."));
   }
   function renderText(app, host, block, key2) {
-    const h = app.h.bind(app), parsed = block.workshopDraft?.key === key2 ? clone(block.workshopDraft) : parseV2(block[key2] ?? "");
+    const h = app.h.bind(app), parsed = block.workshopDraft?.key === key2 ? clone2(block.workshopDraft) : parseV2(block[key2] ?? "");
     const errorText = h("p", { class: "warn" }, block.workshopError ?? "");
     let source = block[key2] ?? "", rawInput;
     const commit = () => {
@@ -17287,7 +17871,7 @@ details[open] > summary { margin-bottom: 8px; }
         if (rawInput) rawInput.value = source;
       } catch (error) {
         block.workshopError = error.message;
-        block.workshopDraft = { key: key2, body: parsed.body, activation: clone(parsed.activation) };
+        block.workshopDraft = { key: key2, body: parsed.body, activation: clone2(parsed.activation) };
       }
       errorText.textContent = block.workshopError ?? "";
       app.presetChanged();
@@ -17363,8 +17947,8 @@ details[open] > summary { margin-bottom: 8px; }
   var INTEROP_RESULT_MAX = 1048576;
   var ID_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/;
   var KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-  var clone2 = (value) => JSON.parse(JSON.stringify(value ?? null));
-  var utf8Bytes = (text) => new TextEncoder().encode(text).length;
+  var clone3 = (value) => JSON.parse(JSON.stringify(value ?? null));
+  var utf8Bytes2 = (text) => new TextEncoder().encode(text).length;
   function normalizeInterop(cfg) {
     if (!cfg || typeof cfg !== "object") throw new Error("[DA Interop] \uC124\uC815 \uAC1D\uCCB4\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4");
     if (!ID_PATTERN.test(cfg.id ?? "")) throw new Error("[DA Interop] id \uD615\uC2DD \uC624\uB958: " + cfg.id);
@@ -17420,7 +18004,7 @@ details[open] > summary { margin-bottom: 8px; }
     const currentValues = async () => {
       if (cfg.getValues) {
         try {
-          return clone2(await cfg.getValues());
+          return clone3(await cfg.getValues());
         } catch (error) {
           console.warn("[DA Interop] getValues \uC2E4\uD328", error);
         }
@@ -17438,8 +18022,8 @@ details[open] > summary { margin-bottom: 8px; }
         version: cfg.version,
         pluginName: cfg.pluginName,
         description: cfg.description,
-        fields: clone2(cfg.fields),
-        presets: clone2(cfg.presets),
+        fields: clone3(cfg.fields),
+        presets: clone3(cfg.presets),
         actions: cfg.actions.map((action) => ({ key: action.key, label: action.label ?? action.key, description: action.description ?? "" })),
         values: await currentValues(),
         appliedRev,
@@ -17459,7 +18043,7 @@ details[open] > summary { margin-bottom: 8px; }
         if (!patch || !(patch.rev > appliedRev)) return;
         lastError = null;
         try {
-          await cfg.apply(clone2(patch.values ?? {}), { preset: patch.preset ?? null, rev: patch.rev, source: "dusk-atelier" });
+          await cfg.apply(clone3(patch.values ?? {}), { preset: patch.preset ?? null, rev: patch.rev, source: "dusk-atelier" });
         } catch (error) {
           lastError = String(error?.message ?? error);
           console.warn("[DA Interop] apply \uC2E4\uD328", error);
@@ -17489,9 +18073,9 @@ details[open] > summary { margin-bottom: 8px; }
         else if (!fresh(request)) actionError = "expired";
         else {
           try {
-            const output = await action.run(clone2(request.args ?? null), { rev: reqRev, source: "dusk-atelier" });
-            actionResult = output === void 0 ? null : clone2(output);
-            if (utf8Bytes(JSON.stringify(actionResult)) > INTEROP_RESULT_MAX) {
+            const output = await action.run(clone3(request.args ?? null), { rev: reqRev, source: "dusk-atelier" });
+            actionResult = output === void 0 ? null : clone3(output);
+            if (utf8Bytes2(JSON.stringify(actionResult)) > INTEROP_RESULT_MAX) {
               actionResult = null;
               actionError = "result too large";
             }
@@ -17512,7 +18096,7 @@ details[open] > summary { margin-bottom: 8px; }
         if (stopped || info?.sender !== DUSK_PLUGIN) return;
         const { k, v } = msg ?? {};
         if (!incomingKeys.has(k) || typeof v !== "string" || v.length > INTEROP_RESULT_MAX) return;
-        if (utf8Bytes(v) > INTEROP_RESULT_MAX) return;
+        if (utf8Bytes2(v) > INTEROP_RESULT_MAX) return;
         try {
           await storage.setItem(k, v);
           if (stopped) return;
@@ -18413,6 +18997,35 @@ details[open] > summary { margin-bottom: 8px; }
         excluded: false
       });
     });
+    (Array.isArray(session?.externalRefs) ? session.externalRefs : []).forEach((r, i) => {
+      if (!r || typeof r !== "object") return;
+      const num = externalRefNum(r, i);
+      const disabled = r.enabled === false;
+      const insert = `@\uC678\uBD80\uCC38\uACE0#${num}`;
+      if (disabled) {
+        items.push({
+          insert,
+          title: `\uC678\uBD80\uCC38\uACE0 #${num} (\uC81C\uC678\uB428)`,
+          badge: "\uC81C\uC678\uB428",
+          subtitle: "\uD604\uC7AC \uC694\uCCAD\uC5D0\uC11C \uC81C\uC678\uB428 (\uBCF8\uBB38 \uBBF8\uC804\uB2EC)",
+          search: `${insert} \uC678\uBD80\uCC38\uACE0 external \uC81C\uC678\uB428`.toLowerCase(),
+          ref: `ext${num}`,
+          excluded: true
+        });
+        return;
+      }
+      const kindBadge = r.kind === "moduleLore" ? "\uBAA8\uB4C8\uB85C\uC5B4" : r.kind === "characterLore" ? "\uBD07\uB85C\uC5B4" : "\uD398\uB974\uC18C\uB098";
+      const rawLabel = r.label || r.sourceName || `\uCC38\uACE0 ${num}`;
+      items.push({
+        insert,
+        title: `\uC678\uBD80\uCC38\uACE0 #${num} \xB7 ${rawLabel}`,
+        badge: kindBadge,
+        subtitle: `${r.sourceName || kindBadge}${r.key ? ` \xB7 \uD0A4: ${String(r.key).slice(0, 32)}` : ` \xB7 ${String(r.content ?? "").length}\uC790`}`,
+        search: `${insert} \uC678\uBD80\uCC38\uACE0 external ${kindBadge} ${r.sourceName ?? ""} ${rawLabel} ${r.key ?? ""}`.toLowerCase(),
+        ref: `ext${num}`,
+        excluded: false
+      });
+    });
     return items;
   }
   function filterMentions(catalog, query = "", max2 = 10) {
@@ -18431,6 +19044,18 @@ details[open] > summary { margin-bottom: 8px; }
     }
     scored.sort((a, b) => b.score - a.score);
     return scored.slice(0, max2).map((x) => x.item);
+  }
+  function sanitizeExternalMentions(text, session) {
+    const raw = String(text ?? "");
+    if (!raw.includes("@\uC678\uBD80\uCC38\uACE0#")) return raw;
+    const byNum = /* @__PURE__ */ new Map();
+    (Array.isArray(session?.externalRefs) ? session.externalRefs : []).forEach((r, i) => {
+      if (r && typeof r === "object") byNum.set(externalRefNum(r, i), r);
+    });
+    return raw.replace(/@외부참고#([1-9][0-9]*)\([^)\s]+\)/g, (full, numStr) => {
+      const r = byNum.get(Number(numStr));
+      return !r || r.enabled === false ? `@\uC678\uBD80\uCC38\uACE0#${numStr}` : full;
+    });
   }
   function resolveMentionHints(text, session) {
     const raw = String(text ?? "");
@@ -18468,6 +19093,21 @@ details[open] > summary { margin-bottom: 8px; }
     for (const m of raw.matchAll(/@대체인사#([1-9][0-9]*)/g)) {
       const idx = Number(m[1]) - 1;
       if (draft.alternateGreetings?.[idx] !== void 0) add("alt" + idx, `- g${idx}: \uB300\uCCB4 \uC778\uC0AC\uB9D0 #${idx + 1}`);
+    }
+    const extByNum = /* @__PURE__ */ new Map();
+    (Array.isArray(session?.externalRefs) ? session.externalRefs : []).forEach((r, i) => {
+      if (r && typeof r === "object") extByNum.set(externalRefNum(r, i), r);
+    });
+    for (const m of raw.matchAll(/@외부참고#([1-9][0-9]*)(?:\([^)\s]+\))?/g)) {
+      const num = Number(m[1]);
+      const r = extByNum.get(num);
+      if (!r) {
+        add("ext" + num, `- @\uC678\uBD80\uCC38\uACE0#${num}: \uC0AD\uC81C\uB41C \uC678\uBD80 \uCC38\uACE0\uC790\uB8CC \u2014 \uBCF8\uBB38 \uBBF8\uC804\uB2EC`);
+        continue;
+      }
+      const kindLabel = r.kind === "moduleLore" ? "\uBAA8\uB4C8 \uB85C\uC5B4\uBD81" : r.kind === "characterLore" ? "\uB2E4\uB978 \uBD07 \uB85C\uC5B4\uBD81" : "\uD398\uB974\uC18C\uB098";
+      if (r.enabled === false) add("ext" + num, `- @\uC678\uBD80\uCC38\uACE0#${num}: \uD604\uC7AC \uC694\uCCAD\uC5D0\uC11C \uC81C\uC678\uB428 \u2014 \uBCF8\uBB38 \uBBF8\uC804\uB2EC`);
+      else add("ext" + num, `- @\uC678\uBD80\uCC38\uACE0#${num}: ${kindLabel} \xB7 ${cleanLabel(r.sourceName || "", 24)} / ${cleanLabel(r.label || r.sourceName || "\uCC38\uACE0", 30)}`);
     }
     for (const m of raw.matchAll(/(?:^|\s)(@[A-Za-z가-힣]+)/g)) {
       const found = FIXED_BY_TOKEN.get(m[1].toLowerCase());
@@ -18819,7 +19459,7 @@ ${hints.join("\n")}` : "";
     return orphans;
   }
   function repairOrphanLorebooks(draft) {
-    const next = clone(draft);
+    const next = clone2(draft);
     const list = Array.isArray(next.globalLore) ? next.globalLore : [];
     const orphans = findOrphanLoreIndices(list);
     for (const idx of orphans) {
@@ -19096,7 +19736,7 @@ ${lines.join("\n")}`;
     const luaMode = options.luaMode === "replace" ? "replace" : "append";
     const includeVariables = options.includeVariables === true;
     const variableMode = options.variableMode === "overwrite" ? "overwrite" : "missing";
-    const next = clone(targetDraft);
+    const next = clone2(targetDraft);
     const summary = [];
     let addedLoreCount = 0, skippedLoreCount = 0;
     let addedRegexCount = 0, skippedRegexCount = 0;
@@ -19119,11 +19759,14 @@ ${lines.join("\n")}`;
       }
       const remap = /* @__PURE__ */ new Map();
       const validSelected = loreIndices.filter((i) => srcLore[i]);
+      const selectedSet = new Set(validSelected);
       const walkOrder = collectAncestorFolders(srcLore, validSelected);
+      const autoAddedFolders = [];
+      const addedItems = [];
       for (const idx of walkOrder) {
         const original = srcLore[idx];
         if (!original) continue;
-        const item = clone(original);
+        const item = clone2(original);
         if (typeof item.folder === "string" && remap.has(item.folder)) {
           item.folder = remap.get(item.folder);
         }
@@ -19142,6 +19785,8 @@ ${lines.join("\n")}`;
             item.key = newKey;
           }
           dstLore.push(item);
+          addedItems.push(item);
+          if (!selectedSet.has(idx)) autoAddedFolders.push(item);
           if (item.key) {
             existingFolderByKey.set(item.key, item);
             existingFolderKeyBySig.set(sig, item.key);
@@ -19156,8 +19801,21 @@ ${lines.join("\n")}`;
             continue;
           }
           dstLore.push(item);
+          addedItems.push(item);
           existingSigs.add(sig);
           addedLoreCount++;
+        }
+      }
+      for (let i = autoAddedFolders.length - 1; i >= 0; i--) {
+        const folder = autoAddedFolders[i];
+        if (!folder.key) continue;
+        const hasChild = addedItems.some((entry) => entry !== folder && entry.folder === folder.key);
+        if (!hasChild) {
+          const dstIdx = dstLore.indexOf(folder);
+          if (dstIdx >= 0) dstLore.splice(dstIdx, 1);
+          const addIdx = addedItems.indexOf(folder);
+          if (addIdx >= 0) addedItems.splice(addIdx, 1);
+          addedLoreCount--;
         }
       }
       if (addedLoreCount || skippedLoreCount) {
@@ -19176,7 +19834,7 @@ ${lines.join("\n")}`;
           skippedRegexCount++;
           continue;
         }
-        dstRegex.push(clone(rule));
+        dstRegex.push(clone2(rule));
         existingSigs.add(sig);
         addedRegexCount++;
       }
@@ -19187,7 +19845,7 @@ ${lines.join("\n")}`;
     if (includeLua) {
       const srcLuas = luaEntries(sourceChar ?? {});
       if (srcLuas.length > 0) {
-        let triggers = Array.isArray(next.triggerscript) ? clone(next.triggerscript) : [];
+        let triggers = Array.isArray(next.triggerscript) ? clone2(next.triggerscript) : [];
         if (luaMode === "replace") {
           triggers = triggers.flatMap((t) => {
             if (!t || !Array.isArray(t.effect)) return [t];
@@ -19277,7 +19935,7 @@ ${lines.join("\n")}`;
     let addedTriggerCount = 0;
     let skippedTriggerCount = 0;
     if (srcTriggers.length > 0) {
-      const existing = Array.isArray(next.triggerscript) ? clone(next.triggerscript) : [];
+      const existing = Array.isArray(next.triggerscript) ? clone2(next.triggerscript) : [];
       const seen = new Set(existing.map((t) => stable(t)));
       for (const trig of srcTriggers) {
         if (!trig || typeof trig !== "object") continue;
@@ -19286,7 +19944,7 @@ ${lines.join("\n")}`;
           skippedTriggerCount++;
           continue;
         }
-        existing.push(clone(trig));
+        existing.push(clone2(trig));
         seen.add(sig);
         addedTriggerCount++;
       }
@@ -19312,6 +19970,11 @@ ${lines.join("\n")}`;
       needsLowLevelWarning: Boolean(targetDraft?.lowLevelAccess && addedTriggerCount > 0),
       skippedNotes
     };
+  }
+  function cloneModuleLorebooks(moduleLore, targetDraft, selectedIndices = null) {
+    const srcLore = Array.isArray(moduleLore) ? moduleLore : [];
+    const indices = Array.isArray(selectedIndices) ? selectedIndices : srcLore.map((_, i) => i);
+    return planDraftPort({ globalLore: srcLore }, targetDraft, { loreIndices: indices });
   }
 
   // src/tokens.js
@@ -19984,8 +20647,8 @@ ${lines.join("\n")}`;
   }
   function base64ToUtf8(b64) {
     const clean3 = String(b64 ?? "").replace(/\s+/g, "");
-    assert(clean3.length > 0 && clean3.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(clean3), "\uCE74\uB4DC Base64 \uB370\uC774\uD130\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
-    assert(clean3.length / 4 * 3 <= MAX_CARD_JSON_BYTES, "\uCE74\uB4DC \uBA54\uD0C0\uB370\uC774\uD130\uAC00 16MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(clean3.length > 0 && clean3.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(clean3), "\uCE74\uB4DC Base64 \uB370\uC774\uD130\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
+    assert2(clean3.length / 4 * 3 <= MAX_CARD_JSON_BYTES, "\uCE74\uB4DC \uBA54\uD0C0\uB370\uC774\uD130\uAC00 16MiB \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
     const bin = atob(clean3);
     const bytes2 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes2[i] = bin.charCodeAt(i);
@@ -20016,7 +20679,7 @@ ${lines.join("\n")}`;
     return out;
   }
   function readPngTextChunks(bytes2) {
-    assert(isPng(bytes2), "\uC720\uD6A8\uD55C PNG \uD30C\uC77C\uC774 \uC544\uB2D9\uB2C8\uB2E4.");
+    assert2(isPng(bytes2), "\uC720\uD6A8\uD55C PNG \uD30C\uC77C\uC774 \uC544\uB2D9\uB2C8\uB2E4.");
     const found = {};
     let pos = 8;
     const view = new DataView(bytes2.buffer, bytes2.byteOffset, bytes2.byteLength);
@@ -20025,14 +20688,14 @@ ${lines.join("\n")}`;
       const type = strFromU8(bytes2.subarray(pos + 4, pos + 8));
       const dataStart = pos + 8;
       const dataEnd = dataStart + len;
-      assert(dataEnd + 4 <= bytes2.length, "PNG \uCCAD\uD06C \uAE38\uC774\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
+      assert2(dataEnd + 4 <= bytes2.length, "PNG \uCCAD\uD06C \uAE38\uC774\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
       const data = bytes2.subarray(dataStart, dataEnd);
       if (type === "tEXt") {
         const nul = data.indexOf(0);
         if (nul > 0) {
           const key2 = strFromU8(data.subarray(0, nul)).toLowerCase();
           if (key2 === "ccv3" || key2 === "chara") {
-            assert(data.length - nul - 1 <= Math.ceil(MAX_CARD_JSON_BYTES * 4 / 3) + 64, "PNG \uCE74\uB4DC \uD14D\uC2A4\uD2B8\uAC00 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+            assert2(data.length - nul - 1 <= Math.ceil(MAX_CARD_JSON_BYTES * 4 / 3) + 64, "PNG \uCE74\uB4DC \uD14D\uC2A4\uD2B8\uAC00 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
             found[key2] = strFromU8(data.subarray(nul + 1));
           }
         }
@@ -20051,10 +20714,10 @@ ${lines.join("\n")}`;
               if (nulTrans >= 0) {
                 const payload = data.subarray(nulTrans + 1);
                 if (compressionFlag === 1) {
-                  assert(compressionMethod === 0, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 PNG iTXt \uC555\uCD95 \uBC29\uC2DD\uC785\uB2C8\uB2E4.");
+                  assert2(compressionMethod === 0, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 PNG iTXt \uC555\uCD95 \uBC29\uC2DD\uC785\uB2C8\uB2E4.");
                   found[key2] = strFromU8(inflateBounded(payload, Math.ceil(MAX_CARD_JSON_BYTES * 4 / 3) + 64));
                 } else {
-                  assert(payload.length <= Math.ceil(MAX_CARD_JSON_BYTES * 4 / 3) + 64, "PNG \uCE74\uB4DC \uD14D\uC2A4\uD2B8\uAC00 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+                  assert2(payload.length <= Math.ceil(MAX_CARD_JSON_BYTES * 4 / 3) + 64, "PNG \uCE74\uB4DC \uD14D\uC2A4\uD2B8\uAC00 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
                   found[key2] = strFromU8(payload);
                 }
               }
@@ -20071,15 +20734,15 @@ ${lines.join("\n")}`;
   function decodePngCardChunks(bytes2) {
     const texts = readPngTextChunks(bytes2);
     const rawB64 = texts.ccv3 ?? texts.chara;
-    assert(rawB64, "PNG \uC548\uC5D0 \uCE90\uB9AD\uD130 \uCE74\uB4DC \uB370\uC774\uD130(ccv3/chara)\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+    assert2(rawB64, "PNG \uC548\uC5D0 \uCE90\uB9AD\uD130 \uCE74\uB4DC \uB370\uC774\uD130(ccv3/chara)\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
     const jsonText = base64ToUtf8(rawB64);
     const card = JSON.parse(jsonText);
-    assert(["chara_card_v3", "chara_card_v2"].includes(card?.spec) && card?.data, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uCE90\uB9AD\uD130 \uCE74\uB4DC \uD615\uC2DD\uC785\uB2C8\uB2E4.");
+    assert2(["chara_card_v3", "chara_card_v2"].includes(card?.spec) && card?.data, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uCE90\uB9AD\uD130 \uCE74\uB4DC \uD615\uC2DD\uC785\uB2C8\uB2E4.");
     return { card, spec: texts.ccv3 ? "ccv3" : "chara" };
   }
   function stripPngCardChunks(rawBytes) {
     const bytes2 = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
-    assert(isPng(bytes2), "\uC720\uD6A8\uD55C PNG \uD30C\uC77C\uC774 \uC544\uB2D9\uB2C8\uB2E4.");
+    assert2(isPng(bytes2), "\uC720\uD6A8\uD55C PNG \uD30C\uC77C\uC774 \uC544\uB2D9\uB2C8\uB2E4.");
     const view = new DataView(bytes2.buffer, bytes2.byteOffset, bytes2.byteLength);
     const pieces = [PNG_SIG];
     let pos = 8;
@@ -20088,7 +20751,7 @@ ${lines.join("\n")}`;
       const len = view.getUint32(pos, false);
       const type = strFromU8(bytes2.subarray(pos + 4, pos + 8));
       const end = pos + 12 + len;
-      assert(end <= bytes2.length, "PNG \uCCAD\uD06C \uAE38\uC774\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
+      assert2(end <= bytes2.length, "PNG \uCCAD\uD06C \uAE38\uC774\uAC00 \uC190\uC0C1\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
       if (type === "tEXt" || type === "iTXt") {
         const data = bytes2.subarray(pos + 8, pos + 8 + len);
         const nul = data.indexOf(0);
@@ -20105,7 +20768,7 @@ ${lines.join("\n")}`;
         break;
       }
     }
-    assert(sawEnd, "PNG IEND \uCCAD\uD06C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(sawEnd, "PNG IEND \uCCAD\uD06C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
     const out = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
     let off = 0;
     for (const p of pieces) {
@@ -20116,7 +20779,7 @@ ${lines.join("\n")}`;
   }
   async function importPngCard(api2, rawBytes) {
     const bytes2 = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
-    assert(bytes2.length <= MAX_CARD_FILE_BYTES, "PNG \uCE74\uB4DC\uB294 20MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(bytes2.length <= MAX_CARD_FILE_BYTES, "PNG \uCE74\uB4DC\uB294 20MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
     const { card } = decodePngCardChunks(bytes2);
     const character = cardToCharacter(card);
     character.lowLevelAccess = false;
@@ -20198,7 +20861,7 @@ ${lines.join("\n")}`;
       const len = view.getUint32(pos, false);
       const type = strFromU8(basePng.subarray(pos + 4, pos + 8));
       const end = pos + 12 + len;
-      assert(end <= basePng.length, "\uC6D0\uBCF8 PNG \uCCAD\uD06C \uAE38\uC774\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      assert2(end <= basePng.length, "\uC6D0\uBCF8 PNG \uCCAD\uD06C \uAE38\uC774\uAC00 \uC62C\uBC14\uB974\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
       if (type === "tEXt" || type === "iTXt") {
         const data = basePng.subarray(pos + 8, pos + 8 + len);
         const nul = data.indexOf(0);
@@ -20216,7 +20879,7 @@ ${lines.join("\n")}`;
       pos = end;
       if (type === "IEND") break;
     }
-    assert(wroteMeta, "PNG IEND \uCCAD\uD06C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+    assert2(wroteMeta, "PNG IEND \uCCAD\uD06C\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
     const totalLen = pieces.reduce((n, p) => n + p.length, 0);
     const out = new Uint8Array(totalLen);
     let off = 0;
@@ -20228,10 +20891,10 @@ ${lines.join("\n")}`;
   }
   function importJsonCard(rawBytes) {
     const bytes2 = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
-    assert(bytes2.length <= MAX_CARD_JSON_BYTES, "JSON \uCE74\uB4DC\uB294 16MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+    assert2(bytes2.length <= MAX_CARD_JSON_BYTES, "JSON \uCE74\uB4DC\uB294 16MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
     const text = strFromU8(bytes2);
     const card = JSON.parse(text);
-    assert(["chara_card_v3", "chara_card_v2"].includes(card?.spec) && card?.data, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uCE90\uB9AD\uD130 \uCE74\uB4DC JSON \uD615\uC2DD\uC785\uB2C8\uB2E4.");
+    assert2(["chara_card_v3", "chara_card_v2"].includes(card?.spec) && card?.data, "\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uCE90\uB9AD\uD130 \uCE74\uB4DC JSON \uD615\uC2DD\uC785\uB2C8\uB2E4.");
     const character = cardToCharacter(card);
     character.lowLevelAccess = false;
     return { character, cardMeta: { card, module: null } };
@@ -20245,10 +20908,10 @@ ${lines.join("\n")}`;
     const assetMeta = [];
     const list = Array.isArray(character?.additionalAssets) ? character.additionalAssets : [];
     if (list.length) {
-      assert(typeof api2?.readImage === "function", "\uC5D0\uC14B\uC744 \uC77D\uC744 \uC218 \uC788\uB294 API(readImage)\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(typeof api2?.readImage === "function", "\uC5D0\uC14B\uC744 \uC77D\uC744 \uC218 \uC788\uB294 API(readImage)\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
       for (const tuple of list) {
         const [name, path, ext] = tuple ?? [];
-        assert(typeof name === "string" && name.trim() && typeof path === "string" && path, "\uBAA8\uB4C8 \uC5D0\uC14B \uC774\uB984 \uB610\uB294 \uCC38\uC870 \uACBD\uB85C\uAC00 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
+        assert2(typeof name === "string" && name.trim() && typeof path === "string" && path, "\uBAA8\uB4C8 \uC5D0\uC14B \uC774\uB984 \uB610\uB294 \uCC38\uC870 \uACBD\uB85C\uAC00 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
         const blob = await assetBytes(api2, path);
         assetMeta.push([name, "", ext || "png"]);
         assetBlobs.push(blob);
@@ -20267,19 +20930,19 @@ ${lines.join("\n")}`;
   function parseRisumModule(rawBytes) {
     const bytes2 = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
     const { module, assetBytes: decodedAssets } = decodeModuleWithAssets(bytes2);
-    const cleanModule = { ...clone(module), lowLevelAccess: false };
+    const cleanModule = { ...clone2(module), lowLevelAccess: false };
     const asCharacter = blankCharacter();
     asCharacter.name = String(cleanModule.name || "\uAC00\uC838\uC628 \uBAA8\uB4C8");
-    asCharacter.globalLore = clone(Array.isArray(cleanModule.lorebook) ? cleanModule.lorebook : []);
-    asCharacter.customscript = clone(Array.isArray(cleanModule.regex) ? cleanModule.regex : []);
-    asCharacter.triggerscript = clone(Array.isArray(cleanModule.trigger) ? cleanModule.trigger : []);
+    asCharacter.globalLore = clone2(Array.isArray(cleanModule.lorebook) ? cleanModule.lorebook : []);
+    asCharacter.customscript = clone2(Array.isArray(cleanModule.regex) ? cleanModule.regex : []);
+    asCharacter.triggerscript = clone2(Array.isArray(cleanModule.trigger) ? cleanModule.trigger : []);
     if (typeof cleanModule.backgroundHTML === "string") asCharacter.backgroundHTML = cleanModule.backgroundHTML;
     if (typeof cleanModule.customModuleToggle === "string") asCharacter.customModuleToggle = cleanModule.customModuleToggle;
     asCharacter.lowLevelAccess = false;
     return { module: cleanModule, asCharacter, assetBytes: decodedAssets };
   }
   async function persistRisumAssets(api2, parsed, options = {}) {
-    const asCharacter = clone(parsed.asCharacter);
+    const asCharacter = clone2(parsed.asCharacter);
     const assets = Array.isArray(parsed.assetBytes) ? parsed.assetBytes : [];
     const skipNames = options.skipNames instanceof Set ? options.skipNames : null;
     let savedAssetsCount = 0;
@@ -20467,10 +21130,10 @@ ${lines.join("\n")}`;
       if (chosen && !this.job) chosen.click();
     }
     async addRequestImages(files) {
-      assert(!this.job && !this.imageLoading, "\uC694\uCCAD \uB610\uB294 \uC774\uBBF8\uC9C0 \uCC98\uB9AC\uAC00 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4. \uC7A0\uC2DC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.");
+      assert2(!this.job && !this.imageLoading, "\uC694\uCCAD \uB610\uB294 \uC774\uBBF8\uC9C0 \uCC98\uB9AC\uAC00 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4. \uC7A0\uC2DC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.");
       const session = this.s, task = this.task;
       const previous = requestImages(session, task);
-      assert(previous.length + files.length <= REQUEST_IMAGE_MAX, "\uC774\uBBF8\uC9C0\uB294 \uC694\uCCAD\uB2F9 \uCD5C\uB300 4\uC7A5\uAE4C\uC9C0 \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+      assert2(previous.length + files.length <= REQUEST_IMAGE_MAX, "\uC774\uBBF8\uC9C0\uB294 \uC694\uCCAD\uB2F9 \uCD5C\uB300 4\uC7A5\uAE4C\uC9C0 \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
       if (!files.length) return;
       this.imageLoading = true;
       this.renderChatOnly({ preserveScroll: true });
@@ -20478,7 +21141,7 @@ ${lines.join("\n")}`;
         const added = [];
         for (const file of files) added.push(await readRequestImage(file, this.doc));
         const next = validateRequestImages([...previous, ...added]);
-        assert(this.s === session && !this.job, "\uC791\uC5C5\uC774 \uBCC0\uACBD\uB418\uC5B4 \uC774\uBBF8\uC9C0 \uCCA8\uBD80\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+        assert2(this.s === session && !this.job, "\uC791\uC5C5\uC774 \uBCC0\uACBD\uB418\uC5B4 \uC774\uBBF8\uC9C0 \uCCA8\uBD80\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
         session.requestImages ??= {};
         session.requestImages[task] = next;
         this.touch(false);
@@ -20488,10 +21151,10 @@ ${lines.join("\n")}`;
       }
     }
     async addRequestFiles(files) {
-      assert(!this.job && !this.imageLoading, "\uC694\uCCAD \uB610\uB294 \uD30C\uC77C \uCC98\uB9AC\uAC00 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4. \uC7A0\uC2DC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.");
+      assert2(!this.job && !this.imageLoading, "\uC694\uCCAD \uB610\uB294 \uD30C\uC77C \uCC98\uB9AC\uAC00 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4. \uC7A0\uC2DC \uAE30\uB2E4\uB824 \uC8FC\uC138\uC694.");
       const session = this.s, task = this.task;
       const previous = requestFiles(session, task);
-      assert(previous.length + files.length <= MAX_REQUEST_FILES, `\uD14D\uC2A4\uD2B8\xB7\uCF54\uB4DC \uD30C\uC77C\uC740 \uC694\uCCAD\uB2F9 \uCD5C\uB300 ${MAX_REQUEST_FILES}\uAC1C\uAE4C\uC9C0 \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.`);
+      assert2(previous.length + files.length <= MAX_REQUEST_FILES, `\uD14D\uC2A4\uD2B8\xB7\uCF54\uB4DC \uD30C\uC77C\uC740 \uC694\uCCAD\uB2F9 \uCD5C\uB300 ${MAX_REQUEST_FILES}\uAC1C\uAE4C\uC9C0 \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.`);
       if (!files.length) return;
       this.imageLoading = true;
       this.renderChatOnly({ preserveScroll: true });
@@ -20499,7 +21162,7 @@ ${lines.join("\n")}`;
         const added = [];
         for (const file of files) added.push(await readRequestFile(file));
         const next = validateRequestFiles([...previous, ...added]);
-        assert(this.s === session && !this.job, "\uC791\uC5C5\uC774 \uBCC0\uACBD\uB418\uC5B4 \uD30C\uC77C \uCCA8\uBD80\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+        assert2(this.s === session && !this.job, "\uC791\uC5C5\uC774 \uBCC0\uACBD\uB418\uC5B4 \uD30C\uC77C \uCCA8\uBD80\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
         session.requestFiles ??= {};
         session.requestFiles[task] = next;
         this.touch(false);
@@ -20814,6 +21477,17 @@ ${lines.join("\n")}`;
       const base = this.s.base, draft = this.s.draft;
       return FIELDS.some((f) => !equal(base[f], draft[f]));
     }
+    presetDirty() {
+      const strip = (p) => {
+        const base = p && typeof p === "object" ? p : newPresetState();
+        const { pane, selected, ...rest } = base;
+        return rest;
+      };
+      return !equal(strip(this.s.preset), strip(this.savedPreset));
+    }
+    hasWorkspaceChanges() {
+      return this.dirty() || this.s.thread.length > 0 || this.s.candidates.some((c) => !c.status) || Boolean(String(this.s.brief ?? "").trim()) || Boolean(this.s.externalRefs?.length) || this.presetDirty();
+    }
     toast(message, bad = false) {
       this.toastEl?.remove();
       clearTimeout(this.toastTimer);
@@ -20895,7 +21569,7 @@ ${lines.join("\n")}`;
       if (savedPreset) {
         try {
           this.savedPreset = validatePresetState(typeof savedPreset === "string" ? JSON.parse(savedPreset) : savedPreset);
-          this.s.preset = clone(this.savedPreset);
+          this.s.preset = clone2(this.savedPreset);
         } catch (error) {
           this.toast("\uD504\uB9AC\uC14B \uC124\uC815\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC800\uC7A5\uB41C \uC6D0\uBCF8\uC740 \uC720\uC9C0\uD588\uC2B5\uB2C8\uB2E4: " + error.message, true);
         }
@@ -20941,7 +21615,7 @@ ${lines.join("\n")}`;
     draftForInterop() {
       if (!this.s?.draft) return null;
       const draft = {};
-      for (const key2 of INTEROP_DRAFT_FIELDS) if (Object.hasOwn(this.s.draft, key2)) draft[key2] = clone(this.s.draft[key2]);
+      for (const key2 of INTEROP_DRAFT_FIELDS) if (Object.hasOwn(this.s.draft, key2)) draft[key2] = clone2(this.s.draft[key2]);
       return { name: String(this.s.draft.name ?? ""), targetId: this.s.targetId ?? null, started: !!this.started, dirty: !!this.dirty(), savedAt: this.slots.autosave?.savedAt ?? null, draft };
     }
     destroy() {
@@ -21006,7 +21680,7 @@ ${lines.join("\n")}`;
       }
     }
     async saveSlot(name) {
-      assert(this.started, "\uC0C8 \uC791\uC5C5\uC744 \uC2DC\uC791\uD558\uAC70\uB098 \uC6D0\uACE0\uB97C \uBD88\uB7EC\uC628 \uB4A4 \uC800\uC7A5\uD574 \uC8FC\uC138\uC694.");
+      assert2(this.started, "\uC0C8 \uC791\uC5C5\uC744 \uC2DC\uC791\uD558\uAC70\uB098 \uC6D0\uACE0\uB97C \uBD88\uB7EC\uC628 \uB4A4 \uC800\uC7A5\uD574 \uC8FC\uC138\uC694.");
       this.s.requestSettings = { ...this.settings, task: this.task, scopeOnly: this.scopeOnly };
       const serial = this.serial, value = snapshot(this.s), text = JSON.stringify(value);
       if (name === "autosave") await this.rotateAutosaves();
@@ -21099,6 +21773,7 @@ ${lines.join("\n")}`;
           this.b("charx \uC5F4\uAE30", () => this.chooseCharx()),
           this.b("\uCE74\uB4DC\xB7\uBAA8\uB4C8 \uC5F4\uAE30", () => this.chooseCardOrModule(), "small", { "data-action": "import-card-module" }),
           this.b("\uB2E4\uB978 \uBD07\uC5D0\uC11C \uAC00\uC838\uC624\uAE30", () => this.showPortFromCharacter(), "small", { "data-action": "port-from-char" }),
+          this.b("DB \uCC38\uC870\xB7\uBCF5\uC81C", () => this.showDbLibraryModal(), "small", { "data-action": "db-library" }),
           this.b("\uAC74\uAC15\uAC80\uC9C4", () => this.showHealthCheck(), "small", { "data-action": "health-check" })
         ),
         h(
@@ -21292,6 +21967,120 @@ ${lines.join("\n")}`;
       }
       for (const card of this.doc?.querySelectorAll?.(".budget-card") ?? []) this.fillBudgetCard(card);
     }
+    renderExternalRefsCard(container) {
+      const h = this.h.bind(this), s = this.s;
+      const refs = Array.isArray(s.externalRefs) ? s.externalRefs : [];
+      const activeCount = refs.filter((r) => r && r.enabled !== false).length;
+      const card = h("section", { class: "ext-ref-card", "aria-label": "\uC678\uBD80 DB \uCC38\uACE0\uC790\uB8CC" });
+      card.append(h(
+        "div",
+        { class: "row between" },
+        h("strong", {}, `\uC678\uBD80 DB \uCC38\uACE0\uC790\uB8CC (${activeCount}/${refs.length}\uAC1C \uD65C\uC131)`),
+        h(
+          "div",
+          { class: "row" },
+          this.b("\uFF0B DB \uCC38\uC870\xB7\uBCF5\uC81C", () => this.showDbLibraryModal(), "small", { "data-action": "overview-db-library" }),
+          refs.length ? this.b("\uC804\uCCB4 \uD574\uC81C", () => {
+            s.externalRefs = [];
+            s.promptRevision++;
+            this.touch(false);
+            this.refreshCandidateCards();
+            this.renderEditor();
+            this.toast("\uC678\uBD80 DB \uCC38\uACE0\uC790\uB8CC\uB97C \uBAA8\uB450 \uD574\uC81C\uD588\uC2B5\uB2C8\uB2E4.");
+          }, "small danger", { "data-action": "ext-ref-clear" }) : null
+        )
+      ));
+      if (!refs.length) {
+        card.append(h("p", { class: "muted" }, "\uBAA8\uB4C8 \uB85C\uC5B4\uBD81\xB7\uB2E4\uB978 \uBD07 \uB85C\uC5B4\uBD81\xB7\uD398\uB974\uC18C\uB098\uB97C \uD638\uC2A4\uD2B8 DB\uC5D0\uC11C \uC77D\uC5B4 \uC77D\uAE30 \uC804\uC6A9 \uCC38\uACE0\uC790\uB8CC\uB85C LLM\uC5D0 \uD568\uAED8 \uC804\uB2EC\uD558\uAC70\uB098 \uC6D0\uACE0\uB85C \uBCF5\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uD638\uC2A4\uD2B8 DB\uC640 \uCE90\uB9AD\uD130 \uC800\uC7A5\uBCF8\uC740 \uBCC0\uACBD\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4."));
+      } else {
+        card.append(h("p", { class: "muted" }, "\uCF1C\uC9C4 \uD56D\uBAA9\uB9CC \uC9C1\uC811\xB7\uD504\uB9AC\uC14B \uC694\uCCAD\uC758 \uCC38\uACE0\uC790\uB8CC(REFERENCE_CONTEXT.externalReferences)\uC5D0 \uC77D\uAE30 \uC804\uC6A9\uC73C\uB85C \uD3EC\uD568\uB418\uBA70 @\uC678\uBD80\uCC38\uACE0#N\uC73C\uB85C \uC9C0\uBAA9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."));
+        refs.forEach((r, i) => {
+          const refNum = externalRefNum(r, i);
+          const disabled = r.enabled === false;
+          const kindLabel = r.kind === "moduleLore" ? "\uBAA8\uB4C8\uB85C\uC5B4" : r.kind === "characterLore" ? "\uBD07\uB85C\uC5B4" : "\uD398\uB974\uC18C\uB098";
+          const toggle = this.check(`@\uC678\uBD80\uCC38\uACE0#${refNum}`, !disabled, (on) => {
+            r.enabled = on;
+            s.promptRevision++;
+            this.touch(false);
+            this.refreshCandidateCards();
+            this.renderEditor();
+          });
+          const previewLines = [];
+          if (r.kind !== "persona" && r.key) previewLines.push(`\uD0A4\uC6CC\uB4DC: ${r.key}`);
+          if (r.kind !== "persona" && r.secondkey) previewLines.push(`\uBCF4\uC870 \uD0A4\uC6CC\uB4DC: ${r.secondkey}`);
+          previewLines.push(r.content || "(\uBCF8\uBB38 \uC5C6\uC74C)");
+          if (r.kind === "persona" && r.note) previewLines.push(`[\uBA54\uBAA8]
+${r.note}`);
+          card.append(h(
+            "div",
+            { class: "ext-ref-row" + (disabled ? " disabled" : ""), "data-ext-ref": r.id },
+            h(
+              "div",
+              { class: "row between" },
+              h(
+                "div",
+                { class: "row", style: "min-width:0" },
+                toggle,
+                h("span", { class: "ext-ref-badge" + (disabled ? " excluded" : "") }, disabled ? "\uC81C\uC678\uB428" : kindLabel),
+                h("strong", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, `${r.sourceName} / ${r.label}`)
+              ),
+              h(
+                "div",
+                { class: "row" },
+                this.b("\uC6D0\uACE0\uB85C \uBCF5\uC81C", () => this.cloneSingleExternalRef(r), "small", { "data-action": "ext-ref-clone" }),
+                this.b("\uC81C\uAC70", () => {
+                  s.externalRefs = refs.filter((_, idx) => idx !== i);
+                  s.promptRevision++;
+                  this.touch(false);
+                  this.refreshCandidateCards();
+                  this.renderEditor();
+                }, "small danger", { "data-action": "ext-ref-remove" })
+              )
+            ),
+            h(
+              "details",
+              {},
+              h("summary", {}, `\uBCF8\uBB38 \uBBF8\uB9AC\uBCF4\uAE30 (${(r.content ?? "").length.toLocaleString("ko-KR")}\uC790)`),
+              h("pre", { class: "diff", style: "max-height:160px;overflow:auto;white-space:pre-wrap" }, previewLines.join("\n"))
+            )
+          ));
+        });
+      }
+      container.append(card);
+    }
+    cloneSingleExternalRef(ref) {
+      assert2(!this.job, "\uC694\uCCAD \uCC98\uB9AC \uC911\uC5D0\uB294 \uC6D0\uACE0\uB85C \uBCF5\uC81C\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      const beforeDraft = clone2(this.s.draft), prevLore = loreSelection(this.s), prevRev = this.s.revision;
+      let plan;
+      if (ref.kind === "persona") {
+        plan = clonePersonasToDraft([ref], this.s.draft, this.s.brief, this.s.preset, "lorebook");
+      } else {
+        const entry = {
+          comment: Object.hasOwn(ref, "rawComment") ? ref.rawComment : ref.label,
+          key: ref.key ?? "",
+          secondkey: ref.secondkey ?? "",
+          content: ref.content ?? "",
+          insertorder: Number.isFinite(ref.insertorder) ? ref.insertorder : 100,
+          mode: ref.mode ?? "normal",
+          alwaysActive: Boolean(ref.alwaysActive),
+          selective: Boolean(ref.selective),
+          useRegex: Boolean(ref.useRegex),
+          ...Number.isFinite(ref.activationPercent) ? { activationPercent: ref.activationPercent } : {},
+          ...ref.sourceEnabled === false ? { enabled: false } : {},
+          ...ref.caseSensitive !== void 0 ? { extentions: { risu_case_sensitive: Boolean(ref.caseSensitive) } } : {},
+          ...ref.folder ? { folder: ref.folder } : {}
+        };
+        const bundle = [...Array.isArray(ref.ancestors) ? clone2(ref.ancestors) : [], entry];
+        plan = cloneModuleLorebooks(bundle, this.s.draft, [bundle.length - 1]);
+      }
+      if (!plan.changed) return this.toast("\uC774\uBBF8 \uC6D0\uACE0\uC5D0 \uB3D9\uC77C\uD55C \uD56D\uBAA9\uC774 \uC788\uC2B5\uB2C8\uB2E4.");
+      this.s.draft = plan.draft;
+      this.s.loreIncluded = loreSelection({ draft: plan.draft, loreIncluded: [...prevLore, ...Array(plan.addedLoreCount).fill(true)] });
+      this.touch();
+      this.s.undo = { candidateId: null, sessionId: this.s.sessionId, revision: this.s.revision, draftGen: this.s.draftGen, promptRevision: this.s.promptRevision, restoreRevision: prevRev, before: beforeDraft, loreIncluded: prevLore, label: "\uC678\uBD80 \uCC38\uACE0 \uBCF5\uC81C \xB7 " + plan.summary.join(", ") };
+      this.render();
+      this.toast("\uBCF5\uC81C \uC644\uB8CC: " + plan.summary.join(" \xB7 "));
+    }
     renderLocalCbsPreview(container, sourceGetter, label) {
       const h = this.h.bind(this);
       const userInput = h("input", { value: "\uC0AC\uC6A9\uC790", "aria-label": `${label} \uBBF8\uB9AC\uBCF4\uAE30 \uC0AC\uC6A9\uC790 \uC774\uB984`, placeholder: "\uC0AC\uC6A9\uC790 \uC774\uB984" });
@@ -21371,6 +22160,7 @@ ${res.output}` : res.error;
           h("p", { class: "muted" }, "\uC81C\uC791 \uB178\uD2B8\uC640 \uB300\uD654 \uAE30\uB85D\uC740 \uC791\uC5C5 \uC800\uC7A5\uBCF8\uC5D0 \uBCF4\uAD00\uB429\uB2C8\uB2E4. \uCE90\uB9AD\uD130 \uBCF8\uBB38\uC5D0\uB294 \uC2B9\uC778\uD55C \uC6D0\uACE0\uB9CC \uC800\uC7A5\uB429\uB2C8\uB2E4.")
         );
         this.renderBudgetCard(body);
+        this.renderExternalRefsCard(body);
       } else if (s.tab === "description") {
         const biasWrap = h("div", { class: "stack", style: "gap:8px" });
         const drawBias = () => {
@@ -21380,19 +22170,19 @@ ${res.output}` : res.error;
               "div",
               { class: "bias-row" },
               h("input", { value: pair?.[0] ?? "", placeholder: "\uB2E8\uC5B4", "aria-label": `\uBC14\uC774\uC5B4\uC2A4 ${i + 1} \uB2E8\uC5B4`, oninput: (e) => {
-                const next = clone(s.draft.bias ?? []);
+                const next = clone2(s.draft.bias ?? []);
                 next[i] = [e.target.value, Number(next[i]?.[1] ?? 0)];
                 s.draft.bias = next;
                 this.touch();
               } }),
               h("input", { type: "number", min: -100, max: 100, value: pair?.[1] ?? 0, "aria-label": `\uBC14\uC774\uC5B4\uC2A4 ${i + 1} \uAC00\uC911\uCE58`, oninput: (e) => {
-                const next = clone(s.draft.bias ?? []);
+                const next = clone2(s.draft.bias ?? []);
                 next[i] = [String(next[i]?.[0] ?? ""), Math.max(-100, Math.min(100, Number(e.target.value) || 0))];
                 s.draft.bias = next;
                 this.touch();
               } }),
               this.b("\uC0AD\uC81C", () => {
-                const next = clone(s.draft.bias ?? []);
+                const next = clone2(s.draft.bias ?? []);
                 next.splice(i, 1);
                 s.draft.bias = next;
                 this.touch();
@@ -21539,7 +22329,7 @@ ${res.output}` : res.error;
             }, "small"), this.b("\uC804\uCCB4 \uC81C\uC678", () => {
               s.loreIncluded = list.map(() => false);
               inclusionChanged();
-            }, "small"), this.b("\uD65C\uC131\uD654 \uC2DC\uBBAC\uB808\uC774\uD130", () => this.showLoreSimulator(), "small primary", { "data-action": "lore-simulator" }))
+            }, "small"), this.b("DB \uB85C\uC5B4\uBD81 \uCC38\uC870\xB7\uBCF5\uC81C", () => this.showDbLibraryModal("modules"), "small", { "data-action": "lore-db-library" }), this.b("\uD65C\uC131\uD654 \uC2DC\uBBAC\uB808\uC774\uD130", () => this.showLoreSimulator(), "small primary", { "data-action": "lore-simulator" }))
           ),
           h("details", {}, h("summary", {}, "\uB85C\uC5B4\uBD81 \uC804\uC5ED \uC124\uC815 (loreSettings)"), h(
             "div",
@@ -21722,12 +22512,12 @@ ${res.output}` : res.error;
               this.touch(false);
             }, { class: "code" }),
             h("div", { class: "row" }, this.b("\uB9E4\uCE6D\xB7\uCE58\uD658 \uD14C\uC2A4\uD2B8", async () => {
-              assert(!this.regexJob, "\uC815\uADDC\uC2DD \uD14C\uC2A4\uD2B8\uAC00 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
+              assert2(!this.regexJob, "\uC815\uADDC\uC2DD \uD14C\uC2A4\uD2B8\uAC00 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
               const job = { cancelled: false, start: Date.now() };
               this.regexJob = job;
               this.jobStatus();
               try {
-                const r = await regexTest(clone(item), s.regexInput, job);
+                const r = await regexTest(clone2(item), s.regexInput, job);
                 result.replaceChildren(h("p", { class: r.limited ? "warn" : "muted" }, `${r.matches.length}\uAC1C \uB9E4\uCE6D \xB7 ${r.note}`), h("h3", {}, "\uCE58\uD658 \uACB0\uACFC"), h("pre", { class: "diff" }, r.output), h("details", {}, h("summary", {}, "\uB9E4\uCE6D \uC704\uCE58 \xB7 \uCEA1\uCC98 \uADF8\uB8F9"), h("pre", { class: "diff" }, JSON.stringify(r.matches, null, 2))));
               } finally {
                 this.regexJob = null;
@@ -21971,10 +22761,10 @@ ${res.output}` : res.error;
       host.append(this.b("\uC774\uBBF8\uC9C0 \uD30C\uC77C \uB4F1\uB85D", async () => {
         const file = await this.file("image/*");
         if (!file) return;
-        assert(file.size <= 20 * 1024 * 1024, "\uC774\uBBF8\uC9C0\uB294 20MiB \uC774\uD558\uB9CC \uB4F1\uB85D\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+        assert2(file.size <= 20 * 1024 * 1024, "\uC774\uBBF8\uC9C0\uB294 20MiB \uC774\uD558\uB9CC \uB4F1\uB85D\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
         const target = this.s.sessionId, data = new Uint8Array(await file.arrayBuffer());
         const path = await this.api.saveAsset(data);
-        assert(this.s.sessionId === target, "\uC791\uC5C5 \uB300\uC0C1\uC774 \uBC14\uB00C\uC5B4 \uCC38\uC870\uB97C \uCD94\uAC00\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
+        assert2(this.s.sessionId === target, "\uC791\uC5C5 \uB300\uC0C1\uC774 \uBC14\uB00C\uC5B4 \uCC38\uC870\uB97C \uCD94\uAC00\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
         const ext = file.name.split(".").pop().toLowerCase();
         this.s.draft.additionalAssets.push([file.name.replace(/\.[^.]+$/, ""), path, ext]);
         this.touch();
@@ -22033,10 +22823,10 @@ ${res.output}` : res.error;
           h("div", { class: "row" }, this.b("\uAC10\uC815 \uC774\uBBF8\uC9C0 \uB4F1\uB85D", async () => {
             const file = await this.file("image/*");
             if (!file) return;
-            assert(file.size <= 20 * 1024 * 1024, "\uAC10\uC815 \uC774\uBBF8\uC9C0\uB294 20MiB \uC774\uD558\uB9CC \uB4F1\uB85D\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+            assert2(file.size <= 20 * 1024 * 1024, "\uAC10\uC815 \uC774\uBBF8\uC9C0\uB294 20MiB \uC774\uD558\uB9CC \uB4F1\uB85D\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
             const target = this.s.sessionId, data = new Uint8Array(await file.arrayBuffer());
             const path = await this.api.saveAsset(data);
-            assert(this.s.sessionId === target, "\uC791\uC5C5 \uB300\uC0C1\uC774 \uBC14\uB00C\uC5B4 \uCD94\uAC00\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
+            assert2(this.s.sessionId === target, "\uC791\uC5C5 \uB300\uC0C1\uC774 \uBC14\uB00C\uC5B4 \uCD94\uAC00\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
             const baseName = file.name.replace(/\.[^.]+$/, "") || "emotion";
             this.s.draft.emotionImages.push([baseName, path]);
             this.touch();
@@ -22046,9 +22836,9 @@ ${res.output}` : res.error;
       );
     }
     async editIcon(remove = false) {
-      assert(!this.job, "\uC694\uCCAD \uCC98\uB9AC \uC911\uC5D0\uB294 \uBD07 \uC544\uC774\uCF58\uC744 \uBCC0\uACBD\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(!this.job, "\uC694\uCCAD \uCC98\uB9AC \uC911\uC5D0\uB294 \uBD07 \uC544\uC774\uCF58\uC744 \uBCC0\uACBD\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
       const session = this.s, draft = session.draft, revision = session.revision;
-      const current = () => assert(this.s === session && session.draft === draft && session.revision === revision && !this.job, "\uC791\uC5C5 \uB300\uC0C1\uC774\uB098 \uC6D0\uACE0\uAC00 \uBCC0\uACBD\uB418\uC5B4 \uBD07 \uC544\uC774\uCF58\uC744 \uBC18\uC601\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.");
+      const current = () => assert2(this.s === session && session.draft === draft && session.revision === revision && !this.job, "\uC791\uC5C5 \uB300\uC0C1\uC774\uB098 \uC6D0\uACE0\uAC00 \uBCC0\uACBD\uB418\uC5B4 \uBD07 \uC544\uC774\uCF58\uC744 \uBC18\uC601\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.");
       let path = "";
       if (remove) {
         if (!draft.image || !await this.confirm("\uBD07 \uC544\uC774\uCF58\uC744 \uD574\uC81C\uD560\uAE4C\uC694?", "\uD604\uC7AC \uC6D0\uACE0\uC758 \uB300\uD45C \uC774\uBBF8\uC9C0 \uCC38\uC870\uB97C \uC81C\uAC70\uD569\uB2C8\uB2E4. \uACF5\uC720 \uD30C\uC77C\uACFC \uCD94\uAC00 \uC5D0\uC14B\uC740 \uC720\uC9C0\uD558\uBA70, \uBCF8\uCCB4\uC5D0\uB294 \uC800\uC7A5 \uD6C4 \uBC18\uC601\uB429\uB2C8\uB2E4.")) return;
@@ -22056,12 +22846,12 @@ ${res.output}` : res.error;
         const file = await this.file("image/*");
         if (!file) return;
         current();
-        assert(file.size > 0 && file.size <= 20 * 1024 * 1024, "\uBD07 \uC544\uC774\uCF58\uC740 \uBE44\uC5B4 \uC788\uC9C0 \uC54A\uC740 20MiB \uC774\uD558 \uC774\uBBF8\uC9C0\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
-        assert(!file.type || file.type.startsWith("image/"), "\uC774\uBBF8\uC9C0 \uD30C\uC77C\uC744 \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.");
+        assert2(file.size > 0 && file.size <= 20 * 1024 * 1024, "\uBD07 \uC544\uC774\uCF58\uC740 \uBE44\uC5B4 \uC788\uC9C0 \uC54A\uC740 20MiB \uC774\uD558 \uC774\uBBF8\uC9C0\uC5EC\uC57C \uD569\uB2C8\uB2E4.");
+        assert2(!file.type || file.type.startsWith("image/"), "\uC774\uBBF8\uC9C0 \uD30C\uC77C\uC744 \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.");
         const data = new Uint8Array(await file.arrayBuffer());
         current();
         path = await this.api.saveAsset(data);
-        assert(typeof path === "string" && path.length > 0, "\uBD07 \uC544\uC774\uCF58 \uD30C\uC77C\uC744 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+        assert2(typeof path === "string" && path.length > 0, "\uBD07 \uC544\uC774\uCF58 \uD30C\uC77C\uC744 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
       }
       current();
       session.draft = withCharacterIcon(draft, path);
@@ -22075,7 +22865,7 @@ ${res.output}` : res.error;
       if (!await this.confirm(`\uC5D0\uC14B ${entries.length}\uAC1C\uB97C \uC0AD\uC81C\uD560\uAE4C\uC694?`, `${names}${entries.length > 10 ? "\n\uC678 " + (entries.length - 10) + "\uAC1C" : ""}
 
 \uD604\uC7AC \uC5D0\uC14B \uBAA9\uB85D\uC758 \uCC38\uC870\uB9CC \uC81C\uAC70\uD569\uB2C8\uB2E4. \uB300\uD45C \uC774\uBBF8\uC9C0\xB7\uAC10\uC815 \uC774\uBBF8\uC9C0\xB7\uACF5\uC720 \uD30C\uC77C\uC740 \uC720\uC9C0\uB429\uB2C8\uB2E4. \uBCF8\uCCB4\uC5D0\uB294 \uC800\uC7A5 \uD6C4 \uBC18\uC601\uB429\uB2C8\uB2E4.`)) return;
-      assert(this.s === session && session.draft === draft && session.revision === revision, "\uC6D0\uACE0\uAC00 \uBCC0\uACBD\uB418\uC5B4 \uC0AD\uC81C\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.");
+      assert2(this.s === session && session.draft === draft && session.revision === revision, "\uC6D0\uACE0\uAC00 \uBCC0\uACBD\uB418\uC5B4 \uC0AD\uC81C\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.");
       session.draft = removeAdditionalAssets(draft, entries);
       this.touch();
       this.renderEditor();
@@ -22151,16 +22941,17 @@ ${res.output}` : res.error;
       if (this.job || !last || last.role !== "user" || this.s.thread.length - 1 < compacted) return;
       this.editingLastUser = true;
       this.editingLastUserText = String(last.content ?? "");
-      this.editingLastUserImages = clone(last.images ?? []);
-      this.editingLastUserFiles = clone(last.files ?? []);
+      this.editingLastUserImages = clone2(last.images ?? []);
+      this.editingLastUserFiles = clone2(last.files ?? []);
       this.renderChatOnly({ preserveScroll: true });
       this.doc.querySelector(".user-edit-textarea")?.focus?.();
     }
     async submitResend({ popCount, task, text, images, files, scope }) {
-      assert(!this.job && !this.imageLoading, "\uC694\uCCAD \uB610\uB294 \uD30C\uC77C \uCC98\uB9AC \uC911\uC785\uB2C8\uB2E4.");
+      assert2(!this.job && !this.imageLoading, "\uC694\uCCAD \uB610\uB294 \uD30C\uC77C \uCC98\uB9AC \uC911\uC785\uB2C8\uB2E4.");
       const targetTask = TASKS[task] ? task : this.task;
-      const trimmed = String(text ?? "").trim() || (files?.length ? "\uCCA8\uBD80\uD55C \uD30C\uC77C\uC744 \uD655\uC778\uD558\uACE0 \uD604\uC7AC \uC694\uCCAD \uC791\uC5C5\uC5D0 \uB9DE\uAC8C \uBD84\uC11D\uD574 \uC8FC\uC138\uC694." : images?.length ? "\uCCA8\uBD80\uD55C \uD654\uBA74\uC744 \uD655\uC778\uD558\uACE0 \uD604\uC7AC \uC694\uCCAD \uC791\uC5C5\uC5D0 \uB9DE\uAC8C \uBD84\uC11D\uD574 \uC8FC\uC138\uC694." : "");
-      assert(trimmed, "\uC7AC\uC1A1\uC2E0\uD560 \uB0B4\uC6A9\uC774\uB098 \uCCA8\uBD80 \uD30C\uC77C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+      const rawTrimmed = String(text ?? "").trim() || (files?.length ? "\uCCA8\uBD80\uD55C \uD30C\uC77C\uC744 \uD655\uC778\uD558\uACE0 \uD604\uC7AC \uC694\uCCAD \uC791\uC5C5\uC5D0 \uB9DE\uAC8C \uBD84\uC11D\uD574 \uC8FC\uC138\uC694." : images?.length ? "\uCCA8\uBD80\uD55C \uD654\uBA74\uC744 \uD655\uC778\uD558\uACE0 \uD604\uC7AC \uC694\uCCAD \uC791\uC5C5\uC5D0 \uB9DE\uAC8C \uBD84\uC11D\uD574 \uC8FC\uC138\uC694." : "");
+      const trimmed = sanitizeExternalMentions(rawTrimmed, this.s);
+      assert2(trimmed, "\uC7AC\uC1A1\uC2E0\uD560 \uB0B4\uC6A9\uC774\uB098 \uCCA8\uBD80 \uD30C\uC77C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
       const frozenHistory = this.s.thread.slice(0, Math.max(0, this.s.thread.length - popCount));
       const scopeInfo = scope ?? null;
       const requestText = trimmed + (scopeInfo ? "\n[\uD5C8\uC6A9 \uD3B8\uC9D1 \uBC94\uC704] \uAE30\uC874 \uD56D\uBAA9 " + scopeInfo + "\uB9CC \uC218\uC815\xB7\uC0AD\uC81C\uD560 \uC218 \uC788\uB2E4. \uC0C8 \uD56D\uBAA9 \uCD94\uAC00\uC640 \uB2E4\uB978 \uD56D\uBAA9 \uBCC0\uACBD\uC740 \uAE08\uC9C0\uD55C\uB2E4." : "");
@@ -22186,7 +22977,7 @@ ${res.output}` : res.error;
     }
     // --- Design-conversation compaction ---
     async compactChat() {
-      assert(!this.job, "\uB2E4\uB978 \uC694\uCCAD\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
+      assert2(!this.job, "\uB2E4\uB978 \uC694\uCCAD\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
       const s = this.s, job = { id: uid(), start: Date.now(), label: "\uC124\uACC4 \uB300\uD654 \uC694\uC57D \uC911", cancelled: false, userCancelled: false };
       this.job = job;
       this.render();
@@ -22271,10 +23062,11 @@ ${res.output}` : res.error;
         return;
       }
       const loreKey = (this.s.loreIncluded ?? []).map((v) => v ? "1" : "0").join("");
+      const extKey = (this.s.externalRefs ?? []).map((r, i) => `${externalRefNum(r, i)}:${r.id}:${r.enabled === false ? 0 : 1}:${r.label ?? ""}`).join("|");
       const gen = this.s.draftGen ?? 0;
       let cat = this._mentionCatalogCache;
-      if (!cat || cat.sessionId !== this.s.sessionId || cat.draftRef !== this.s.draft || cat.draftGen !== gen || cat.loreKey !== loreKey) {
-        cat = { sessionId: this.s.sessionId, draftRef: this.s.draft, draftGen: gen, loreKey, catalog: buildMentionCatalog(this.s) };
+      if (!cat || cat.sessionId !== this.s.sessionId || cat.draftRef !== this.s.draft || cat.draftGen !== gen || cat.loreKey !== loreKey || cat.extKey !== extKey) {
+        cat = { sessionId: this.s.sessionId, draftRef: this.s.draft, draftGen: gen, loreKey, extKey, catalog: buildMentionCatalog(this.s) };
         this._mentionCatalogCache = cat;
       }
       const items = filterMentions(cat.catalog, trigger.query, 10);
@@ -22488,7 +23280,7 @@ ${res.output}` : res.error;
           for (const image of message.images) gallery.append(h("img", { src: image.data, alt: image.name, loading: "lazy", class: "msg-thumb", style: "width:140px;max-width:100%;height:110px;object-fit:contain", onclick: () => this.openLightbox(image) }));
           row.append(gallery, h("span", { class: "muted" }, "\uC774 \uC694\uCCAD\uC5D0 \uCCA8\uBD80\uD55C \uC774\uBBF8\uC9C0 \xB7 \uC774\uD6C4 \uC694\uCCAD\uC5D0\uB294 \uC790\uB3D9 \uC7AC\uC804\uC1A1\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4."), this.b("\uC774\uBBF8\uC9C0 \uB2E4\uC2DC \uCCA8\uBD80", () => {
             if (this.job || this.imageLoading) return;
-            const combined = validateRequestImages([...requestImages(this.s, this.task), ...clone(message.images).map((image) => ({ ...image, id: uid() }))]);
+            const combined = validateRequestImages([...requestImages(this.s, this.task), ...clone2(message.images).map((image) => ({ ...image, id: uid() }))]);
             this.s.requestImages ??= {};
             this.s.requestImages[this.task] = combined;
             this.touch(false);
@@ -22507,7 +23299,7 @@ ${res.output}` : res.error;
           }
           row.append(fileList, this.b("\uD30C\uC77C \uB2E4\uC2DC \uCCA8\uBD80", () => {
             if (this.job || this.imageLoading) return;
-            const combined = validateRequestFiles([...requestFiles(this.s, this.task), ...clone(message.files).map((f) => ({ ...f, id: uid() }))]);
+            const combined = validateRequestFiles([...requestFiles(this.s, this.task), ...clone2(message.files).map((f) => ({ ...f, id: uid() }))]);
             this.s.requestFiles ??= {};
             this.s.requestFiles[this.task] = combined;
             this.touch(false);
@@ -22743,7 +23535,7 @@ ${res.output}` : res.error;
       );
     }
     async applyCandidate(candidate) {
-      assert(this.candidateValid(candidate), "\uD604\uC7AC \uC6D0\uACE0\uC640 \uB2E4\uB978 \uC2DC\uC810\uC758 \uC218\uC815\uC548\uC785\uB2C8\uB2E4. \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.");
+      assert2(this.candidateValid(candidate), "\uD604\uC7AC \uC6D0\uACE0\uC640 \uB2E4\uB978 \uC2DC\uC810\uC758 \uC218\uC815\uC548\uC785\uB2C8\uB2E4. \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.");
       const loreBefore = loreSelection(this.s);
       let next = this.s.draft, lore = loreBefore;
       for (const packet of candidatePackets(candidate)) {
@@ -22753,7 +23545,7 @@ ${res.output}` : res.error;
         lore = loreSelectionAfterPacket(session, packet);
         next = applied;
       }
-      assert(this.candidateValid(candidate), "\uC6D0\uACE0\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4.");
+      assert2(this.candidateValid(candidate), "\uC6D0\uACE0\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4.");
       const beforeSnapshot = candidate.before;
       this.s.loreIncluded = lore;
       this.s.draft = next;
@@ -22766,12 +23558,17 @@ ${res.output}` : res.error;
     }
     undoAvailable() {
       const undo = this.s.undo;
-      return !!undo && undo.sessionId === this.s.sessionId && undo.revision === this.s.revision && (undo.draftGen === void 0 || undo.draftGen === (this.s.draftGen ?? 0)) && !this.job;
+      return !!undo && undo.sessionId === this.s.sessionId && undo.revision === this.s.revision && (undo.draftGen === void 0 || undo.draftGen === (this.s.draftGen ?? 0)) && (undo.promptRevision === void 0 || undo.promptRevision === this.s.promptRevision) && !this.job;
     }
     undoApplied() {
-      assert(this.undoAvailable(), "\uC801\uC6A9 \uC774\uD6C4 \uC6D0\uACE0\uAC00 \uBC14\uB00C\uC5B4 \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(this.undoAvailable(), "\uC801\uC6A9 \uC774\uD6C4 \uC6D0\uACE0\uAC00 \uBC14\uB00C\uC5B4 \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
       const undo = this.s.undo, candidate = undo.candidateId ? this.s.candidates.find((c) => c.id === undo.candidateId) : null;
-      this.s.draft = clone(undo.before);
+      this.s.draft = clone2(undo.before);
+      if (Object.hasOwn(undo, "beforeBrief")) this.s.brief = undo.beforeBrief;
+      if (Object.hasOwn(undo, "beforePreset")) {
+        this.s.preset = clone2(undo.beforePreset);
+        this.s.promptRevision++;
+      }
       this.s.loreIncluded = loreSelection({ draft: this.s.draft, loreIncluded: undo.loreIncluded });
       this.s.revision = undo.restoreRevision;
       this.s.draftGen = (this.s.draftGen ?? 0) + 1;
@@ -22779,7 +23576,7 @@ ${res.output}` : res.error;
         if (!c.status && c !== candidate) c.invalidated = true;
       }
       if (candidate) {
-        candidate.before = clone(undo.before);
+        candidate.before = clone2(undo.before);
         candidate.revision = this.s.revision;
         candidate.draftGen = this.s.draftGen;
         delete candidate.status;
@@ -22793,12 +23590,13 @@ ${res.output}` : res.error;
     requestWithScope(task) {
       const s = this.s;
       const files = requestFiles(s, task), images = requestImages(s, task);
-      const request = (s.requests[task] ?? "").trim() || (files.length ? "\uCCA8\uBD80\uD55C \uD30C\uC77C\uC744 \uD655\uC778\uD558\uACE0 \uD604\uC7AC \uC694\uCCAD \uC791\uC5C5\uC5D0 \uB9DE\uAC8C \uBD84\uC11D\uD574 \uC8FC\uC138\uC694." : images.length ? "\uCCA8\uBD80\uD55C \uD654\uBA74\uC744 \uD655\uC778\uD558\uACE0 \uD604\uC7AC \uC694\uCCAD \uC791\uC5C5\uC5D0 \uB9DE\uAC8C \uBD84\uC11D\uD574 \uC8FC\uC138\uC694." : "");
+      const rawRequest = (s.requests[task] ?? "").trim() || (files.length ? "\uCCA8\uBD80\uD55C \uD30C\uC77C\uC744 \uD655\uC778\uD558\uACE0 \uD604\uC7AC \uC694\uCCAD \uC791\uC5C5\uC5D0 \uB9DE\uAC8C \uBD84\uC11D\uD574 \uC8FC\uC138\uC694." : images.length ? "\uCCA8\uBD80\uD55C \uD654\uBA74\uC744 \uD655\uC778\uD558\uACE0 \uD604\uC7AC \uC694\uCCAD \uC791\uC5C5\uC5D0 \uB9DE\uAC8C \uBD84\uC11D\uD574 \uC8FC\uC138\uC694." : "");
+      const request = sanitizeExternalMentions(rawRequest, s);
       const selectedIndex = s.selected[task] ?? 0;
       const scope = this.scopeOnly && ["lorebook", "regex"].includes(task) && (s.draft[task === "lorebook" ? "globalLore" : "customscript"] ?? []).length ? (task === "lorebook" ? "l" : "r") + selectedIndex : null;
       if (task === "lorebook" && scope) {
-        assert(!isLoreFolder(s.draft.globalLore?.[selectedIndex]), "\uD604\uC7AC \uC120\uD0DD\uD55C \uD56D\uBAA9\uC740 \uB85C\uC5B4\uBD81 \uD3F4\uB354\uC785\uB2C8\uB2E4. \uAC1C\uBCC4 \uD56D\uBAA9\uC744 \uC120\uD0DD\uD558\uAC70\uB098 \u2018\uD604\uC7AC \uC120\uD0DD\uD55C \uD56D\uBAA9\uB9CC \uC218\uC815\u2019\uC744 \uD574\uC81C\uD558\uC138\uC694.");
-        assert(loreSelection(s)[selectedIndex], "\uD604\uC7AC \uD3B8\uC9D1 \uD56D\uBAA9\uC774 \uC694\uCCAD\uC5D0\uC11C \uC81C\uC678\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4. \uB85C\uC5B4\uBD81 \uD0ED\uC5D0\uC11C \u2018\uC774\uBC88 \uC694\uCCAD\uC5D0 \uD3EC\uD568\u2019\uC744 \uCCB4\uD06C\uD558\uAC70\uB098 \u2018\uD604\uC7AC \uC120\uD0DD\uD55C \uD56D\uBAA9\uB9CC \uC218\uC815\u2019\uC744 \uD574\uC81C\uD558\uC138\uC694.");
+        assert2(!isLoreFolder(s.draft.globalLore?.[selectedIndex]), "\uD604\uC7AC \uC120\uD0DD\uD55C \uD56D\uBAA9\uC740 \uB85C\uC5B4\uBD81 \uD3F4\uB354\uC785\uB2C8\uB2E4. \uAC1C\uBCC4 \uD56D\uBAA9\uC744 \uC120\uD0DD\uD558\uAC70\uB098 \u2018\uD604\uC7AC \uC120\uD0DD\uD55C \uD56D\uBAA9\uB9CC \uC218\uC815\u2019\uC744 \uD574\uC81C\uD558\uC138\uC694.");
+        assert2(loreSelection(s)[selectedIndex], "\uD604\uC7AC \uD3B8\uC9D1 \uD56D\uBAA9\uC774 \uC694\uCCAD\uC5D0\uC11C \uC81C\uC678\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4. \uB85C\uC5B4\uBD81 \uD0ED\uC5D0\uC11C \u2018\uC774\uBC88 \uC694\uCCAD\uC5D0 \uD3EC\uD568\u2019\uC744 \uCCB4\uD06C\uD558\uAC70\uB098 \u2018\uD604\uC7AC \uC120\uD0DD\uD55C \uD56D\uBAA9\uB9CC \uC218\uC815\u2019\uC744 \uD574\uC81C\uD558\uC138\uC694.");
       }
       const hint = resolveMentionHints(request, s);
       const baseText = request + (scope ? "\n[\uD5C8\uC6A9 \uD3B8\uC9D1 \uBC94\uC704] \uAE30\uC874 \uD56D\uBAA9 " + scope + "\uB9CC \uC218\uC815\xB7\uC0AD\uC81C\uD560 \uC218 \uC788\uB2E4. \uC0C8 \uD56D\uBAA9 \uCD94\uAC00\uC640 \uB2E4\uB978 \uD56D\uBAA9 \uBCC0\uACBD\uC740 \uAE08\uC9C0\uD55C\uB2E4." : "");
@@ -22825,21 +23623,21 @@ ${res.output}` : res.error;
       return { ...report, messages: withRequestImages(withFiles, override.images ?? requestImages(this.s, task)) };
     }
     async sendRequest(override = null) {
-      assert(!this.imageLoading, "\uC774\uBBF8\uC9C0 \uB610\uB294 \uD30C\uC77C\uC744 \uC77D\uB294 \uC911\uC785\uB2C8\uB2E4. \uC644\uB8CC \uD6C4 \uC804\uC1A1\uD574 \uC8FC\uC138\uC694.");
-      assert(!this.job, "\uB2E4\uB978 LLM \uC694\uCCAD\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
+      assert2(!this.imageLoading, "\uC774\uBBF8\uC9C0 \uB610\uB294 \uD30C\uC77C\uC744 \uC77D\uB294 \uC911\uC785\uB2C8\uB2E4. \uC644\uB8CC \uD6C4 \uC804\uC1A1\uD574 \uC8FC\uC138\uC694.");
+      assert2(!this.job, "\uB2E4\uB978 LLM \uC694\uCCAD\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
       const s = this.s;
       const task = override?.task ?? this.task;
       const info = override ? { request: override.request, scope: override.scope ?? null, text: override.text } : this.requestWithScope(task);
       const { request, scope, text: requestText } = info;
-      assert(request && typeof requestText === "string" && requestText.trim(), "LLM\uC5D0\uAC8C \uC804\uB2EC\uD560 \uC694\uCCAD\uC744 \uC801\uC5B4 \uC8FC\uC138\uC694.");
+      assert2(request && typeof requestText === "string" && requestText.trim(), "LLM\uC5D0\uAC8C \uC804\uB2EC\uD560 \uC694\uCCAD\uC744 \uC801\uC5B4 \uC8FC\uC138\uC694.");
       const images = override?.images ?? requestImages(s, task);
       const files = override?.files ?? requestFiles(s, task);
       const frozenHistory = override?.frozenHistory ?? s.thread.slice();
       const initialReport = this.previewRequest(task, false, { session: { ...s, thread: frozenHistory }, text: requestText, images, files });
-      assert(!initialReport.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + initialReport.issues.join("\n"));
+      assert2(!initialReport.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + initialReport.issues.join("\n"));
       inputSize(initialReport.messages, this.settings.maxInputChars);
       const meta = { sessionId: s.sessionId, targetId: s.targetId, revision: s.revision, draftGen: s.draftGen ?? 0, promptRevision: s.promptRevision };
-      const before = clone(s.draft);
+      const before = clone2(s.draft);
       const job = { ...meta, id: uid(), start: Date.now(), label: TASKS[task].label + " \xB7 \uC751\uB2F5 \uB300\uAE30", cancelled: false, userCancelled: false };
       this.job = job;
       let activeMessages = initialReport.messages;
@@ -22859,7 +23657,7 @@ ${res.output}` : res.error;
             title: s.draft.name,
             maxInputChars: this.settings.maxInputChars
           });
-          assert(!compacted.cancelled && !job.cancelled && !job.userCancelled && !this.destroyed && this.job?.id === job.id, "\uB300\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+          assert2(!compacted.cancelled && !job.cancelled && !job.userCancelled && !this.destroyed && this.job?.id === job.id, "\uB300\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
           if (compacted.ok && compacted.compaction) {
             s.compaction = compacted.compaction;
             const rebuilt = this.previewRequest(task, false, { session: { ...s, thread: frozenHistory }, text: requestText, images, files });
@@ -22870,7 +23668,7 @@ ${res.output}` : res.error;
           }
           job.label = TASKS[task].label + " \xB7 \uC751\uB2F5 \uB300\uAE30";
         }
-        assert(!job.cancelled && !job.userCancelled && !this.destroyed && this.job?.id === job.id, "\uB300\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+        assert2(!job.cancelled && !job.userCancelled && !this.destroyed && this.job?.id === job.id, "\uB300\uAE30\uB97C \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
         if (override?.popCount) {
           for (let i = 0; i < override.popCount; i++) s.thread.pop();
           this.editingLastUser = false;
@@ -22884,7 +23682,7 @@ ${res.output}` : res.error;
           content: request,
           task,
           ...scope ? { scope } : {},
-          ...images.length ? { images: clone(images) } : {},
+          ...images.length ? { images: clone2(images) } : {},
           ...storedFiles?.length ? { files: storedFiles } : {}
         });
         if (!override?.preserveComposer) {
@@ -22905,7 +23703,7 @@ ${res.output}` : res.error;
         throw error;
       }
       const options = chunkOptions(this.settings), parts = [], replies = [], notes = [];
-      let raw, staged = clone(before), stagedLore = loreSelection(s), scopeRemoved = false;
+      let raw, staged = clone2(before), stagedLore = loreSelection(s), scopeRemoved = false;
       const stagedSession = () => ({ ...s, thread: frozenHistory, draft: staged, loreIncluded: stagedLore });
       const focusOf = (extraText = "", extraMissing = []) => {
         const fields = new Set(Object.entries({ desc: "description", personality: "personality", scenario: "scenario", firstMessage: "firstMessage", backgroundHTML: "backgroundHTML" }).filter(([key2]) => !equal(before[key2] ?? "", staged[key2] ?? "")).map(([, name]) => name));
@@ -22945,7 +23743,7 @@ ${res.output}` : res.error;
         }
         return { fields: [...fields], lore: [...lore], regex: [...regex], scripts: [...scripts2], allLore, allRegex, allScripts };
       };
-      const guard = (message) => assert(!job.cancelled && this.job?.id === job.id && this.candidateValid(meta), message);
+      const guard = (message) => assert2(!job.cancelled && this.job?.id === job.id && this.candidateValid(meta), message);
       let missing = [];
       const receive = async (text, draft) => {
         const parsed = parseResponse(text, task, draft, true, { salvage: true });
@@ -22959,11 +23757,11 @@ ${res.output}` : res.error;
         }
         if (parsed.data === null) return parsed;
         return reviewPacket(parsed, draft, (item) => {
-          assert(!job.cancelled, "\uC694\uCCAD\uC744 \uCDE8\uC18C\uD588\uC2B5\uB2C8\uB2E4.");
+          assert2(!job.cancelled, "\uC694\uCCAD\uC744 \uCDE8\uC18C\uD588\uC2B5\uB2C8\uB2E4.");
           return this.chooseTextRange(item);
         });
       };
-      const ask = async (stepMessages, stepText, stepAttachments = { images: [], files: [] }) => {
+      const ask = async (stepMessages, stepText, stepAttachments = { images: [], files: [] }, stepFocus = null) => {
         raw = await callModel(this.api, stepMessages, this.settings.model, this.settings.timeout, job);
         guard("\uC694\uCCAD \uC774\uD6C4 \uC791\uC5C5 \uB300\uC0C1\xB7\uC6D0\uACE0\xB7\uD504\uB86C\uD504\uD2B8\uAC00 \uBC14\uB00C\uC5B4 \uC751\uB2F5\uC744 \uD3D0\uAE30\uD588\uC2B5\uB2C8\uB2E4.");
         try {
@@ -22982,8 +23780,8 @@ ${res.output}` : res.error;
             }
             const hint2 = '[\uC8FC\uC758] \uC9C1\uC804 \uC751\uB2F5\uC5D0 JSON \uAC1D\uCCB4\uAC00 \uC5C6\uC5C8\uB2E4. \uC751\uB2F5 \uC804\uCCB4\uB97C {"schemaVersion":2,"task":"workshop","data":{"reply":"\u2026","changes":[]}} \uD615\uC2DD\uC758 JSON \uAC1D\uCCB4 \uD558\uB098\uB85C\uB9CC \uC791\uC131\uD558\uB77C.';
             notes.push("JSON \uD615\uC2DD\uC774 \uC5C6\uC5B4 \uD55C \uBC88 \uB2E4\uC2DC \uC694\uCCAD\uD588\uC2B5\uB2C8\uB2E4.");
-            const retry2 = this.previewRequest(task, false, { session: stagedSession(), text: stepText + "\n\n" + hint2, images: stepAttachments.images, files: stepAttachments.files });
-            assert(!retry2.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + retry2.issues.join("\n"));
+            const retry2 = this.previewRequest(task, false, { session: stagedSession(), text: stepText + "\n\n" + hint2, images: stepAttachments.images, files: stepAttachments.files, focus: stepFocus });
+            assert2(!retry2.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + retry2.issues.join("\n"));
             inputSize(retry2.messages, this.settings.maxInputChars);
             raw = await callModel(this.api, retry2.messages, this.settings.model, this.settings.timeout, job);
             guard("\uC694\uCCAD \uC774\uD6C4 \uC791\uC5C5 \uB300\uC0C1\xB7\uC6D0\uACE0\xB7\uD504\uB86C\uD504\uD2B8\uAC00 \uBC14\uB00C\uC5B4 \uC751\uB2F5\uC744 \uD3D0\uAE30\uD588\uC2B5\uB2C8\uB2E4.");
@@ -23009,8 +23807,8 @@ ${res.output}` : res.error;
           }
           guard("\uC694\uCCAD \uC774\uD6C4 \uC791\uC5C5 \uB300\uC0C1\xB7\uC6D0\uACE0\xB7\uD504\uB86C\uD504\uD2B8\uAC00 \uBC14\uB00C\uC5B4 \uC751\uB2F5\uC744 \uD3D0\uAE30\uD588\uC2B5\uB2C8\uB2E4.");
           notes.push(note);
-          const retry = this.previewRequest(task, false, { session: stagedSession(), text: stepText + "\n\n" + hint, images: stepAttachments.images, files: stepAttachments.files });
-          assert(!retry.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + retry.issues.join("\n"));
+          const retry = this.previewRequest(task, false, { session: stagedSession(), text: stepText + "\n\n" + hint, images: stepAttachments.images, files: stepAttachments.files, focus: stepFocus });
+          assert2(!retry.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + retry.issues.join("\n"));
           inputSize(retry.messages, this.settings.maxInputChars);
           raw = await callModel(this.api, retry.messages, this.settings.model, this.settings.timeout, job);
           guard("\uC694\uCCAD \uC774\uD6C4 \uC791\uC5C5 \uB300\uC0C1\xB7\uC6D0\uACE0\xB7\uD504\uB86C\uD504\uD2B8\uAC00 \uBC14\uB00C\uC5B4 \uC751\uB2F5\uC744 \uD3D0\uAE30\uD588\uC2B5\uB2C8\uB2E4.");
@@ -23023,9 +23821,9 @@ ${res.output}` : res.error;
         const session = stagedSession();
         validateLoreSelection(packet, session);
         if (scope) {
-          assert(!scopeRemoved, "\uC120\uD0DD\uD55C \uD56D\uBAA9\uC774 \uC774\uBBF8 \uC0AD\uC81C\uB418\uC5B4 \uD6C4\uC18D \uBCC0\uACBD\uC744 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
-          assert(task !== "regex" || !Object.hasOwn(packet.data, "backgroundHTML"), "\uC120\uD0DD\uD55C \uD56D\uBAA9\uB9CC \uC218\uC815\uD560 \uB54C\uB294 \uBC31\uADF8\uB77C\uC6B4\uB4DC \uC784\uBCA0\uB529(backgroundHTML)\uC744 \uBCC0\uACBD\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
-          assert(packet.data.upsert.every((x) => x.ref === scope) && packet.data.remove.every((x) => x === scope), "\uC120\uD0DD\uD55C \uD56D\uBAA9 \uBC16\uC758 \uBCC0\uACBD\uC774 \uD3EC\uD568\uB418\uC5B4 \uC81C\uC548\uC744 \uAC70\uBD80\uD588\uC2B5\uB2C8\uB2E4.");
+          assert2(!scopeRemoved, "\uC120\uD0DD\uD55C \uD56D\uBAA9\uC774 \uC774\uBBF8 \uC0AD\uC81C\uB418\uC5B4 \uD6C4\uC18D \uBCC0\uACBD\uC744 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
+          assert2(task !== "regex" || !Object.hasOwn(packet.data, "backgroundHTML"), "\uC120\uD0DD\uD55C \uD56D\uBAA9\uB9CC \uC218\uC815\uD560 \uB54C\uB294 \uBC31\uADF8\uB77C\uC6B4\uB4DC \uC784\uBCA0\uB529(backgroundHTML)\uC744 \uBCC0\uACBD\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+          assert2(packet.data.upsert.every((x) => x.ref === scope) && packet.data.remove.every((x) => x === scope), "\uC120\uD0DD\uD55C \uD56D\uBAA9 \uBC16\uC758 \uBCC0\uACBD\uC774 \uD3EC\uD568\uB418\uC5B4 \uC81C\uC548\uC744 \uAC70\uBD80\uD588\uC2B5\uB2C8\uB2E4.");
           if (packet.data.remove.includes(scope)) scopeRemoved = true;
         }
         if (task === "workshop" && packet.data.reply) replies.push(packet.data.reply);
@@ -23071,17 +23869,18 @@ ${partial ? "\uC77C\uBD80\uB9CC \uC644\uC131\uD588\uC2B5\uB2C8\uB2E4 \xB7 " : ""
           const next = remaining[0], index = parts.length + 1, total = Math.min(parts.length + remaining.length, options.chunkMax);
           job.label = `${TASKS[task].label} \xB7 \uAD6C\uAC04 ${index}/${total}`;
           this.jobStatus();
-          assert(!job.cancelled, "\uC694\uCCAD\uC744 \uCDE8\uC18C\uD588\uC2B5\uB2C8\uB2E4.");
+          assert2(!job.cancelled, "\uC694\uCCAD\uC744 \uCDE8\uC18C\uD588\uC2B5\uB2C8\uB2E4.");
           const stepText = `${requestText}
 
 [\uBD84\uD560 \uC791\uC5C5 ${index}/${total}] \uC774\uBC88 \uAD6C\uAC04: ${next.title}
 ${next.instruction}
 \uC774\uC804 \uAD6C\uAC04\uC758 \uACB0\uACFC\uB294 \uC774\uBBF8 \uD604\uC7AC\uC548\uC5D0 \uBC18\uC601\uB418\uC5B4 \uC788\uB2E4. \uC774\uBC88 \uAD6C\uAC04\uB9CC \uC791\uC131\uD558\uACE0, \uC544\uC9C1 \uB0A8\uC740 \uAD6C\uAC04\uC774 \uC788\uC73C\uBA74 plan\uC5D0 \uB0A8\uC740 \uAC83\uB9CC \uB2E4\uC2DC \uC801\uC5B4\uB77C(\uC774\uBC88 \uAD6C\uAC04\uC740 \uC81C\uC678). \uB0A8\uC740 \uAD6C\uAC04\uC774 \uC5C6\uC73C\uBA74 plan\uC744 \uC0DD\uB7B5\uD558\uB77C.`;
-          const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: parts.length ? focusOf(next.title + "\n" + next.instruction) : null });
-          assert(!step.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + step.issues.join("\n"));
+          const stepFocus = parts.length ? focusOf(next.title + "\n" + next.instruction) : null;
+          const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: stepFocus });
+          assert2(!step.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + step.issues.join("\n"));
           inputSize(step.messages, this.settings.maxInputChars);
           chunkAttempts++;
-          packet = await ask(step.messages, stepText);
+          packet = await ask(step.messages, stepText, void 0, stepFocus);
           const planned = packet.plan ?? remaining.slice(1);
           const prevParts = parts.length;
           absorb(packet, `\uAD6C\uAC04 ${index} \xB7 ${next.title}`);
@@ -23118,10 +23917,11 @@ ${next.instruction}
               job.label = TASKS[task].label + " \xB7 \uACB0\uC190 \uBCF4\uCDA9";
               this.jobStatus();
               const stepText = requestText + "\n\n" + hint;
-              const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: focusOf("", lost) });
-              assert(!step.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + step.issues.join("\n"));
+              const supFocus = focusOf("", lost);
+              const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: supFocus });
+              assert2(!step.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + step.issues.join("\n"));
               inputSize(step.messages, this.settings.maxInputChars);
-              packet = await ask(step.messages, stepText);
+              packet = await ask(step.messages, stepText, void 0, supFocus);
               absorb(packet, "\uACB0\uC190 \uBCF4\uCDA9");
               if (missing.length) notes.push(`\uBCF4\uCDA9 \uC694\uCCAD\uC5D0\uC11C\uB3C4 \uC77C\uBD80 \uD56D\uBAA9(${missing.length}\uAC1C)\uC758 \uBE14\uB85D\uC774 \uC624\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.`);
               else if (parts.length > beforeParts) notes.push(`\uBE60\uC9C4 \uD56D\uBAA9 ${lost.length}\uAC1C\uB97C \uB2E4\uC2DC \uC694\uCCAD\uD574 \uBC1B\uC558\uC2B5\uB2C8\uB2E4.`);
@@ -23260,7 +24060,7 @@ ${next.instruction}
         ));
       });
       if (action === "repair") {
-        const prevBefore = clone(this.s.draft), prevLore = loreSelection(this.s), prevRev = this.s.revision;
+        const prevBefore = clone2(this.s.draft), prevLore = loreSelection(this.s), prevRev = this.s.revision;
         const repaired = repairOrphanLorebooks(this.s.draft);
         if (repaired.repairedCount > 0) {
           this.s.draft = repaired.draft;
@@ -23285,9 +24085,9 @@ ${auditPrompt}` : auditPrompt;
     // --- Cross-character porting ---
     async showPortFromCharacter() {
       const db = await this.api.getDatabase(["characters"]);
-      assert(db?.characters, "\uCE90\uB9AD\uD130 \uC811\uADFC \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+      assert2(db?.characters, "\uCE90\uB9AD\uD130 \uC811\uADFC \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
       const chars2 = listCharacters(db).filter((c) => c && (!c.type || c.type === "character") && c.chaId !== this.s.targetId);
-      assert(chars2.length > 0, "\uAC00\uC838\uC62C \uC218 \uC788\uB294 \uB2E4\uB978 \uCE90\uB9AD\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      assert2(chars2.length > 0, "\uAC00\uC838\uC62C \uC218 \uC788\uB294 \uB2E4\uB978 \uCE90\uB9AD\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
       let selectedId = null;
       await this.dialog("\uAC00\uC838\uC62C \uC6D0\uBCF8 \uCE90\uB9AD\uD130 \uC120\uD0DD", (body) => {
         const results = this.h("div", { class: "stack" });
@@ -23301,7 +24101,7 @@ ${auditPrompt}` : auditPrompt;
       if (!selectedId) return;
       const latest = await this.api.getDatabase(["characters"]);
       const sourceChar = listCharacters(latest).find((c) => c?.chaId === selectedId);
-      assert(sourceChar, "\uC6D0\uBCF8 \uCE90\uB9AD\uD130\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(sourceChar, "\uC6D0\uBCF8 \uCE90\uB9AD\uD130\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
       const loreSet = /* @__PURE__ */ new Set(), regexSet = /* @__PURE__ */ new Set();
       let includeLua = false, luaMode = "append", includeVariables = false, variableMode = "missing";
       const srcLore = (sourceChar.globalLore ?? []).map((e, i) => ({ e, i })).filter(({ e }) => e && !isLoreFolder(e));
@@ -23418,7 +24218,7 @@ ${auditPrompt}` : auditPrompt;
       });
       if (!plan.changed) return this.toast("\uC0C8\uB85C \uAC00\uC838\uC62C \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4(\uC120\uD0DD \uC5C6\uC74C \uB610\uB294 \uBAA8\uB450 \uC911\uBCF5).");
       if (plan.needsLowLevelWarning && !await this.confirm("\uC800\uC218\uC900 \uC811\uADFC \uD5C8\uC6A9 \uCE90\uB9AD\uD130\uC5D0 Lua \uAC00\uC838\uC624\uAE30", "\uD604\uC7AC \uC6D0\uACE0\uC758 lowLevelAccess\uAC00 \uCF1C\uC838 \uC788\uC2B5\uB2C8\uB2E4. \uC678\uBD80 Lua \uCF54\uB4DC\uB97C \uC815\uB9D0 \uAC00\uC838\uC62C\uAE4C\uC694? (\uAD8C\uD55C \uC124\uC815 \uC790\uCCB4\uB294 \uC720\uC9C0\uB429\uB2C8\uB2E4.)")) return;
-      const beforeDraft = clone(this.s.draft), prevLore = loreSelection(this.s), prevRev = this.s.revision;
+      const beforeDraft = clone2(this.s.draft), prevLore = loreSelection(this.s), prevRev = this.s.revision;
       this.s.draft = plan.draft;
       this.s.loreIncluded = [...prevLore, ...Array(plan.addedLoreCount).fill(true)];
       this.touch();
@@ -23426,8 +24226,393 @@ ${auditPrompt}` : auditPrompt;
       this.render();
       this.toast("\uAC00\uC838\uC624\uAE30 \uC644\uB8CC: " + plan.summary.join(" \xB7 "));
     }
+    // --- Host DB reference & clone library (strictly read-only toward host DB) ---
+    async showDbLibraryModal(initialTab = "modules") {
+      assert2(!this.job, "\uC694\uCCAD \uCC98\uB9AC \uC911\uC5D0\uB294 DB \uCC38\uC870\xB7\uBCF5\uC81C \uB77C\uC774\uBE0C\uB7EC\uB9AC\uB97C \uC5F4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.");
+      const snapSessionId = this.s.sessionId;
+      const sources = await readDbSources(this.api, this.s.targetId);
+      assert2(this.s.sessionId === snapSessionId && !this.job, "\uC791\uC5C5 \uC0C1\uD0DC\uAC00 \uBC14\uB00C\uC5B4 DB \uB77C\uC774\uBE0C\uB7EC\uB9AC\uB97C \uC5F4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
+      const validTab = ["modules", "characters", "personas"].includes(initialTab) ? initialTab : "modules";
+      let tab = validTab;
+      let query = "";
+      let selectedModuleId = sources.modules[0]?.id ?? null;
+      let selectedCharId = sources.characters[0]?.chaId ?? null;
+      const hasPreset = Boolean(this.s.preset?.preset);
+      let personaMode = validTab === "personas" && this.s.tab === "preset" && hasPreset ? "preset" : "lorebook";
+      const moduleSel = /* @__PURE__ */ new Map();
+      const charSel = /* @__PURE__ */ new Map();
+      const personaSel = /* @__PURE__ */ new Set();
+      const getSet = (map, key2) => {
+        let set = map.get(key2);
+        if (!set) {
+          set = /* @__PURE__ */ new Set();
+          map.set(key2, set);
+        }
+        return set;
+      };
+      const totalCounts = () => {
+        let m = 0, c = 0;
+        for (const set of moduleSel.values()) m += set.size;
+        for (const set of charSel.values()) c += set.size;
+        return { m, c, p: personaSel.size, total: m + c + personaSel.size };
+      };
+      const matchText = (q, ...parts) => !q || parts.some((x) => String(x ?? "").toLowerCase().includes(q));
+      const entryMatches = (e, q) => matchText(q, e.comment, e.key, e.secondkey, e.content);
+      const collectSelectedRefs = () => {
+        const incoming = [];
+        for (const mod of sources.modules) {
+          const set = moduleSel.get(mod.id);
+          if (!set?.size) continue;
+          for (const idx of [...set].sort((a, b) => a - b)) {
+            const entry = mod.lorebook[idx];
+            if (entry && !isLoreFolder(entry)) incoming.push(makeModuleLoreRef(mod, entry, idx));
+          }
+        }
+        for (const ch of sources.characters) {
+          const set = charSel.get(ch.chaId);
+          if (!set?.size) continue;
+          for (const idx of [...set].sort((a, b) => a - b)) {
+            const entry = ch.globalLore[idx];
+            if (entry && !isLoreFolder(entry)) incoming.push(makeCharacterLoreRef(ch, entry, idx));
+          }
+        }
+        for (const p of sources.personas) {
+          if (personaSel.has(p.index)) incoming.push(makePersonaRef(p, p.index));
+        }
+        return incoming;
+      };
+      const action = await this.dialog("DB \uCC38\uC870 \xB7 \uBCF5\uC81C \uB77C\uC774\uBE0C\uB7EC\uB9AC", (body) => {
+        const h = this.h.bind(this);
+        const tabBar = h("div", { class: "db-ref-tabs", role: "tablist" });
+        const content = h("div", { class: "stack", style: "gap:8px" });
+        const countEl = h("span", { class: "muted", role: "status" });
+        const addRefBtn = this.b("\uC120\uD0DD \uD56D\uBAA9 \uCC38\uC870\uC5D0 \uCD94\uAC00", () => {
+          if (!totalCounts().total) {
+            this.toast("\uBA3C\uC800 \uD56D\uBAA9\uC744 \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.", true);
+            return;
+          }
+          let preview;
+          try {
+            const incoming = collectSelectedRefs();
+            preview = addExternalRefs(this.s.externalRefs ?? [], incoming, this.s.externalRefSeq ?? 1);
+          } catch (err2) {
+            this.toast(err2.message, true);
+            return;
+          }
+          if (!preview.addedCount) {
+            this.toast("\uC774\uBBF8 \uAC19\uC740 \uD56D\uBAA9\uC774 \uC678\uBD80 \uCC38\uACE0\uC790\uB8CC\uC5D0 \uC788\uC2B5\uB2C8\uB2E4.");
+            return;
+          }
+          this.activeModal.close({ type: "ref", preview });
+        }, "", { "data-action": "db-add-ref" });
+        const cloneBtn = this.b("\uC120\uD0DD \uD56D\uBAA9 \uC6D0\uACE0\uB85C \uBCF5\uC81C", () => {
+          if (!totalCounts().total) {
+            this.toast("\uBA3C\uC800 \uD56D\uBAA9\uC744 \uC120\uD0DD\uD574 \uC8FC\uC138\uC694.", true);
+            return;
+          }
+          this.activeModal.close({ type: "clone" });
+        }, "primary", { "data-action": "db-clone-to-draft" });
+        const updateFooter = () => {
+          const c = totalCounts();
+          const remainingSlots = Math.max(0, MAX_EXTERNAL_REFS - (this.s.externalRefs?.length ?? 0));
+          countEl.textContent = c.total ? `\uC120\uD0DD\uB428: \uBAA8\uB4C8 \uB85C\uC5B4 ${c.m}\uAC1C \xB7 \uBD07 \uB85C\uC5B4 ${c.c}\uAC1C \xB7 \uD398\uB974\uC18C\uB098 ${c.p}\uAC1C (\uCC38\uC870 \uC794\uC5EC ${remainingSlots}\uAC1C)` : `\uC120\uD0DD\uD55C \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. (\uCC38\uC870 \uC794\uC5EC ${remainingSlots}\uAC1C)`;
+          addRefBtn.disabled = c.total === 0;
+          cloneBtn.disabled = c.total === 0;
+        };
+        const renderTabs = () => {
+          tabBar.replaceChildren(...[
+            ["modules", `\uBAA8\uB4C8 \uB85C\uC5B4\uBD81 (${sources.modules.length})`],
+            ["characters", `\uB2E4\uB978 \uBD07 \uB85C\uC5B4\uBD81 (${sources.characters.length})`],
+            ["personas", `\uD398\uB974\uC18C\uB098 (${sources.personas.length})`]
+          ].map(([id, label]) => this.b(label, () => {
+            tab = id;
+            renderTabs();
+            renderContent();
+          }, "db-ref-tab" + (tab === id ? " active" : ""), { "data-db-tab": id, role: "tab", "aria-selected": String(tab === id) })));
+        };
+        const renderLoreTab = (kind) => {
+          const isMod = kind === "modules";
+          const err2 = isMod ? sources.errors.modules : sources.errors.characters;
+          if (err2) content.append(h("p", { class: "warn" }, err2));
+          const list = isMod ? sources.modules : sources.characters;
+          const loreOf = (src) => (isMod ? src.lorebook : src.globalLore) ?? [];
+          const idOf = (src) => isMod ? src.id : src.chaId;
+          const selMap = isMod ? moduleSel : charSel;
+          const q = query.trim().toLowerCase();
+          const filteredSources = list.filter((src) => matchText(q, src.name, src.namespace, src.description, src.desc) || loreOf(src).some((e) => !isLoreFolder(e) && entryMatches(e, q)));
+          if (!filteredSources.length) {
+            if (!err2) content.append(h("div", { class: "empty" }, list.length ? "\uAC80\uC0C9\uC5B4\uC640 \uC77C\uCE58\uD558\uB294 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4." : isMod ? "\uC124\uCE58\uB41C \uBAA8\uB4C8\uC774 \uC5C6\uC2B5\uB2C8\uB2E4." : "\uC870\uD68C \uAC00\uB2A5\uD55C \uB2E4\uB978 \uCE90\uB9AD\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."));
+            return;
+          }
+          let activeId = isMod ? selectedModuleId : selectedCharId;
+          if (!filteredSources.some((src) => idOf(src) === activeId)) {
+            activeId = idOf(filteredSources[0]);
+            if (isMod) selectedModuleId = activeId;
+            else selectedCharId = activeId;
+          }
+          const activeSource = filteredSources.find((src) => idOf(src) === activeId);
+          const sourceMatched = Boolean(q) && matchText(q, activeSource.name, activeSource.namespace, activeSource.description, activeSource.desc);
+          const srcEntries = loreOf(activeSource).map((e, i) => ({ e, i })).filter(({ e }) => e && !isLoreFolder(e) && (sourceMatched || entryMatches(e, q)));
+          const activeSet = getSet(selMap, activeId);
+          const sourcePane = h(
+            "div",
+            { class: "db-ref-pane", "aria-label": isMod ? "\uBAA8\uB4C8 \uBAA9\uB85D" : "\uCE90\uB9AD\uD130 \uBAA9\uB85D" },
+            filteredSources.map((src) => {
+              const id = idOf(src);
+              const count = loreOf(src).filter((e) => e && !isLoreFolder(e)).length;
+              const picked = selMap.get(id)?.size ?? 0;
+              return this.b(`${src.name} (${picked ? `${picked}/` : ""}${count})`, () => {
+                if (isMod) selectedModuleId = id;
+                else selectedCharId = id;
+                renderContent();
+              }, "listitem" + (id === activeId ? " active" : ""));
+            })
+          );
+          const entryPane = h(
+            "div",
+            { class: "db-ref-pane", "aria-label": "\uB85C\uC5B4\uBD81 \uD56D\uBAA9 \uBAA9\uB85D" },
+            h(
+              "div",
+              { class: "row between" },
+              h("strong", {}, `${activeSource.name} \xB7 ${srcEntries.length}\uAC1C \uD56D\uBAA9`),
+              h(
+                "div",
+                { class: "row" },
+                this.b("\uC804\uCCB4 \uC120\uD0DD", () => {
+                  srcEntries.forEach(({ i }) => activeSet.add(i));
+                  updateFooter();
+                  renderContent();
+                }, "small"),
+                this.b("\uC120\uD0DD \uD574\uC81C", () => {
+                  srcEntries.forEach(({ i }) => activeSet.delete(i));
+                  updateFooter();
+                  renderContent();
+                }, "small")
+              )
+            ),
+            ...srcEntries.length ? srcEntries.map(({ e, i }) => {
+              const label = `${i + 1}. ${e.comment || e.key || "\uB85C\uC5B4\uBD81"}`;
+              const cb = this.check(label, activeSet.has(i), (on) => {
+                if (on) activeSet.add(i);
+                else activeSet.delete(i);
+                updateFooter();
+              });
+              return h(
+                "div",
+                { class: "db-ref-item" },
+                cb,
+                h("span", { class: "muted" }, e.key ? `\uD0A4: ${e.key.slice(0, 60)}` : `\uBCF8\uBB38 ${e.content.length.toLocaleString("ko-KR")}\uC790`),
+                h(
+                  "details",
+                  {},
+                  h("summary", {}, "\uBCF8\uBB38 \uBBF8\uB9AC\uBCF4\uAE30"),
+                  h("pre", { class: "diff", style: "max-height:130px;overflow:auto;white-space:pre-wrap" }, e.content || "(\uBE48 \uBCF8\uBB38)")
+                )
+              );
+            }) : [h("p", { class: "muted" }, "\uD45C\uC2DC\uD560 \uB85C\uC5B4\uBD81 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.")]
+          );
+          content.append(h("div", { class: "db-ref-grid" }, sourcePane, entryPane));
+        };
+        const renderPersonaTab = () => {
+          if (sources.errors.personas) content.append(h("p", { class: "warn" }, sources.errors.personas));
+          const q = query.trim().toLowerCase();
+          const filtered = sources.personas.filter((p) => matchText(q, p.name, p.personaPrompt, p.note));
+          const personaOptions = [
+            ["lorebook", "\uB85C\uC5B4\uBD81 \uD56D\uBAA9\uC73C\uB85C \uBCF5\uC81C", false],
+            ["desc", "\uCE90\uB9AD\uD130 \uC124\uBA85 \uB05D\uC5D0 \uCD94\uAC00", false],
+            ["brief", "\uC81C\uC791 \uB178\uD2B8\uC5D0 \uCD94\uAC00", false],
+            ["preset", hasPreset ? "\uD504\uB9AC\uC14B \uD658\uACBD(userName\xB7persona)\uC5D0 \uBD88\uB7EC\uC624\uAE30" : "\uD504\uB9AC\uC14B \uD658\uACBD\uC5D0 \uBD88\uB7EC\uC624\uAE30 (\uBA3C\uC800 \uD504\uB9AC\uC14B\uC744 \uAC00\uC838\uC624\uC138\uC694)", !hasPreset]
+          ];
+          const modeSelect = h(
+            "select",
+            { "aria-label": "\uD398\uB974\uC18C\uB098 \uBCF5\uC81C \uC704\uCE58", onchange: (e) => {
+              personaMode = e.target.value;
+            } },
+            personaOptions.map(([v, text, dis]) => h("option", { value: v, selected: personaMode === v, disabled: dis }, text))
+          );
+          content.append(h(
+            "label",
+            { class: "field" },
+            h("span", {}, "\uD398\uB974\uC18C\uB098 \uBCF5\uC81C \uC704\uCE58 (\uC6D0\uACE0\uB85C \uBCF5\uC81C \uC2DC)"),
+            modeSelect
+          ));
+          if (!hasPreset) content.append(h("p", { class: "muted" }, "\uD504\uB9AC\uC14B \uD658\uACBD\uC73C\uB85C \uBCF5\uC81C\uD558\uB824\uBA74 \uBA3C\uC800 \uD504\uB9AC\uC14B \uD0ED\uC5D0\uC11C \uD504\uB9AC\uC14B \uD30C\uC77C\uC744 \uAC00\uC838\uC640\uC57C \uD569\uB2C8\uB2E4."));
+          if (sources.personaActiveOnly || this.hostInfo?.flavor === "HaejeokRisuai" && sources.personas.length === 1) {
+            content.append(h("p", { class: "muted" }, "\uD604\uC7AC \uD638\uC2A4\uD2B8\uB294 \uD65C\uC131 \uD398\uB974\uC18C\uB098 1\uAC1C\uB9CC \uC870\uD68C\uB97C \uC81C\uACF5\uD569\uB2C8\uB2E4."));
+          }
+          if (!filtered.length) {
+            if (!sources.errors.personas) content.append(h("div", { class: "empty" }, sources.personas.length ? "\uAC80\uC0C9\uC5B4\uC640 \uC77C\uCE58\uD558\uB294 \uD398\uB974\uC18C\uB098\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4." : "\uB4F1\uB85D\uB41C \uD398\uB974\uC18C\uB098 \uCE74\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."));
+            return;
+          }
+          content.append(h(
+            "div",
+            { class: "db-ref-pane", "aria-label": "\uD398\uB974\uC18C\uB098 \uBAA9\uB85D" },
+            h(
+              "div",
+              { class: "row between" },
+              h("strong", {}, `\uD398\uB974\uC18C\uB098 \uCE74\uB4DC \xB7 ${filtered.length}\uAC1C`),
+              h(
+                "div",
+                { class: "row" },
+                this.b("\uC804\uCCB4 \uC120\uD0DD", () => {
+                  filtered.forEach((p) => personaSel.add(p.index));
+                  updateFooter();
+                  renderContent();
+                }, "small"),
+                this.b("\uC120\uD0DD \uD574\uC81C", () => {
+                  filtered.forEach((p) => personaSel.delete(p.index));
+                  updateFooter();
+                  renderContent();
+                }, "small")
+              )
+            ),
+            ...filtered.map((p) => {
+              const isSelected = p.index === sources.selectedPersona;
+              const cb = this.check(isSelected ? `${p.name} (\uD604\uC7AC \uC120\uD0DD)` : p.name, personaSel.has(p.index), (on) => {
+                if (on) personaSel.add(p.index);
+                else personaSel.delete(p.index);
+                updateFooter();
+              });
+              const preview = [p.personaPrompt || "(\uD504\uB86C\uD504\uD2B8 \uC5C6\uC74C)", p.note ? `[\uBA54\uBAA8]
+${p.note}` : ""].filter(Boolean).join("\n");
+              return h(
+                "div",
+                { class: "db-ref-item" },
+                cb,
+                h("span", { class: "muted" }, `${p.personaPrompt.length.toLocaleString("ko-KR")}\uC790${p.note ? " \xB7 \uBA54\uBAA8 \uC788\uC74C" : ""}`),
+                h(
+                  "details",
+                  {},
+                  h("summary", {}, "\uB0B4\uC6A9 \uBBF8\uB9AC\uBCF4\uAE30"),
+                  h("pre", { class: "diff", style: "max-height:130px;overflow:auto;white-space:pre-wrap" }, preview)
+                )
+              );
+            })
+          ));
+        };
+        const renderContent = () => {
+          content.replaceChildren();
+          if (tab === "modules") renderLoreTab("modules");
+          else if (tab === "characters") renderLoreTab("characters");
+          else renderPersonaTab();
+        };
+        body.append(
+          h("p", { class: "muted" }, "\uD638\uC2A4\uD2B8 DB\uB97C \uC77D\uAE30 \uC804\uC6A9\uC73C\uB85C \uC870\uD68C\uD569\uB2C8\uB2E4. \u2018\uCC38\uC870\uC5D0 \uCD94\uAC00\u2019\uB294 \uC6D0\uACE0\uB97C \uC218\uC815\uD558\uC9C0 \uC54A\uACE0 LLM \uCC38\uACE0\uC790\uB8CC\uC5D0\uB9CC \uC62C\uB9AC\uBA70, \u2018\uC6D0\uACE0\uB85C \uBCF5\uC81C\u2019\uB294 \uD55C \uB2E8\uACC4 \uB418\uB3CC\uB9AC\uAE30\uB97C \uC9C0\uC6D0\uD569\uB2C8\uB2E4."),
+          tabBar,
+          this.field("\uC774\uB984 \xB7 \uD0A4\uC6CC\uB4DC \uAC80\uC0C9", query, (v) => {
+            query = v;
+            renderContent();
+          }, { tag: "input", placeholder: "\uBAA8\uB4C8\xB7\uCE90\uB9AD\uD130\xB7\uD398\uB974\uC18C\uB098\xB7\uD0A4\uC6CC\uB4DC \uAC80\uC0C9" }),
+          content,
+          h(
+            "div",
+            { class: "row between", style: "padding-top:6px;border-top:1px solid var(--line)" },
+            countEl,
+            h("div", { class: "row" }, addRefBtn, cloneBtn)
+          )
+        );
+        renderTabs();
+        renderContent();
+        updateFooter();
+      }, [{ label: "\uB2EB\uAE30", value: null }]);
+      if (!action) return;
+      assert2(this.s.sessionId === snapSessionId && !this.job, "\uC791\uC5C5 \uC0C1\uD0DC\uAC00 \uBC14\uB00C\uC5B4 \uBC18\uC601\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
+      if (action.type === "ref") {
+        const res = action.preview;
+        this.s.externalRefs = res.refs;
+        this.s.externalRefSeq = res.nextSeq;
+        this.s.promptRevision++;
+        this.touch(false);
+        this.refreshCandidateCards();
+        this.render();
+        this.toast(`\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC +${res.addedCount}\uAC1C \uCD94\uAC00${res.skippedCount ? ` (\uC911\uBCF5 ${res.skippedCount}\uAC1C \uAC74\uB108\uB700)` : ""}`);
+        return;
+      }
+      if (action.type === "clone") {
+        const beforeDraft = clone2(this.s.draft);
+        const prevLore = loreSelection(this.s);
+        const prevBrief = this.s.brief;
+        const prevPreset = clone2(this.s.preset);
+        const prevRev = this.s.revision;
+        let nextDraft = clone2(this.s.draft);
+        let nextBrief = this.s.brief;
+        let nextPreset = this.s.preset;
+        let addedLoreTotal = 0;
+        let briefChanged = false;
+        let presetChanged = false;
+        let anyChanged = false;
+        const summaries = [];
+        for (const mod of sources.modules) {
+          const set = moduleSel.get(mod.id);
+          if (!set?.size) continue;
+          const plan = cloneModuleLorebooks(mod.lorebook, nextDraft, [...set].sort((a, b) => a - b));
+          if (plan.changed) {
+            nextDraft = plan.draft;
+            addedLoreTotal += plan.addedLoreCount;
+            anyChanged = true;
+          }
+          if (plan.summary.length) summaries.push(`${mod.name}: ${plan.summary.join(", ")}`);
+        }
+        for (const ch of sources.characters) {
+          const set = charSel.get(ch.chaId);
+          if (!set?.size) continue;
+          const plan = planDraftPort(ch, nextDraft, { loreIndices: [...set].sort((a, b) => a - b) });
+          if (plan.changed) {
+            nextDraft = plan.draft;
+            addedLoreTotal += plan.addedLoreCount;
+            anyChanged = true;
+          }
+          if (plan.summary.length) summaries.push(`${ch.name}: ${plan.summary.join(", ")}`);
+        }
+        const pickedPersonas = sources.personas.filter((p) => personaSel.has(p.index));
+        if (pickedPersonas.length && personaMode === "preset") {
+          assert2(this.s.preset?.preset, "\uD504\uB9AC\uC14B\uC744 \uBA3C\uC800 \uAC00\uC838\uC628 \uB4A4\uC5D0 \uD504\uB9AC\uC14B \uD658\uACBD\uC73C\uB85C \uBCF5\uC81C\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
+        }
+        if (pickedPersonas.length) {
+          const plan = clonePersonasToDraft(pickedPersonas, nextDraft, nextBrief, nextPreset, personaMode);
+          if (plan.changed) {
+            nextDraft = plan.draft;
+            addedLoreTotal += plan.addedLoreCount;
+            if (personaMode === "brief" && plan.brief !== nextBrief) {
+              nextBrief = plan.brief;
+              briefChanged = true;
+            }
+            if (personaMode === "preset" && plan.preset) {
+              nextPreset = plan.preset;
+              presetChanged = true;
+            }
+            anyChanged = true;
+          }
+          if (plan.summary.length) summaries.push(...plan.summary);
+        }
+        if (!anyChanged) return this.toast("\uC0C8\uB85C \uBCF5\uC81C\uD560 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4(\uC120\uD0DD \uC5C6\uC74C \uB610\uB294 \uBAA8\uB450 \uC911\uBCF5).");
+        this.s.draft = nextDraft;
+        if (briefChanged) this.s.brief = nextBrief;
+        if (presetChanged) {
+          this.s.preset = nextPreset;
+          this.s.promptRevision++;
+        }
+        this.s.loreIncluded = loreSelection({ draft: nextDraft, loreIncluded: [...prevLore, ...Array(addedLoreTotal).fill(true)] });
+        this.touch();
+        this.s.undo = {
+          candidateId: null,
+          sessionId: this.s.sessionId,
+          revision: this.s.revision,
+          draftGen: this.s.draftGen,
+          promptRevision: this.s.promptRevision,
+          restoreRevision: prevRev,
+          before: beforeDraft,
+          loreIncluded: prevLore,
+          ...briefChanged ? { beforeBrief: prevBrief } : {},
+          ...presetChanged ? { beforePreset: prevPreset } : {},
+          label: "DB \uBCF5\uC81C \xB7 " + summaries.join(", ")
+        };
+        this.render();
+        this.toast("\uBCF5\uC81C \uC644\uB8CC: " + summaries.join(" \xB7 "));
+      }
+    }
     async showPrompt(task) {
-      const h = this.h.bind(this), draft = this.s.promptDrafts[task] ??= clone(this.prompts[task] ?? defaultPrompt(task));
+      const h = this.h.bind(this), draft = this.s.promptDrafts[task] ??= clone2(this.prompts[task] ?? defaultPrompt(task));
       await this.dialog(TASKS[task].label + " \xB7 \uD504\uB86C\uD504\uD2B8", (body) => {
         const saved = h("p", { class: "muted" }, "\uC800\uC7A5\uD55C \uD15C\uD50C\uB9BF\uC774 \uB2E4\uC74C \uC694\uCCAD\uC5D0 \uC0AC\uC6A9\uB429\uB2C8\uB2E4. \uC544\uB798 \uD3B8\uC9D1 \uC911\uC778 \uB0B4\uC6A9\uC740 \uC800\uC7A5 \uC804\uAE4C\uC9C0 \uC804\uC1A1\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
         const actual = h("pre", { class: "diff" });
@@ -23450,7 +24635,7 @@ ${auditPrompt}` : auditPrompt;
         body.append(saved, system, user, h("details", {}, h("summary", {}, "JSON \uC751\uB2F5 \uD615\uC2DD\uACFC \uC608\uC2DC"), h("pre", { class: "diff" }, formatFor(task, this.s))), h("div", { class: "row" }, this.b("\uD504\uB86C\uD504\uD2B8 \uC800\uC7A5", async () => {
           composeMessages(this.s, task, this.s.requests[task] ?? "", draft);
           await this.store("prompt:" + task, draft);
-          this.prompts[task] = clone(draft);
+          this.prompts[task] = clone2(draft);
           this.s.promptRevision++;
           this.touch(false);
           preview();
@@ -23472,7 +24657,7 @@ ${auditPrompt}` : auditPrompt;
       this.render();
     }
     async showSettings() {
-      const next = clone(this.settings);
+      const next = clone2(this.settings);
       const result = await this.dialog("\uC791\uC5C5 \uC124\uC815", (body) => {
         const notifyCheck = this.check("LLM \uC751\uB2F5 \uC644\uB8CC \uC54C\uB9BC (\uAE30\uBCF8 \uAEBC\uC9D0)", next.notifyOnComplete === true, (v) => {
           next.notifyOnComplete = v;
@@ -23513,9 +24698,9 @@ ${auditPrompt}` : auditPrompt;
         );
       }, [{ label: "\uCDE8\uC18C", value: false }, { label: "\uC800\uC7A5", value: true, kind: "primary" }]);
       if (result) {
-        assert(Number.isInteger(next.timeout) && next.timeout >= 10 && next.timeout <= 3600 && Number.isInteger(next.maxInputChars) && next.maxInputChars >= 1e3 && next.maxInputChars <= MAX_INPUT_CHARS, "\uC124\uC815 \uBC94\uC704\uB97C \uD655\uC778\uD558\uC138\uC694.");
-        assert(Number.isInteger(next.chunkTokens) && next.chunkTokens >= CHUNK_MIN_TOKENS && next.chunkTokens <= CHUNK_MAX_TOKENS && Number.isInteger(next.chunkMax) && next.chunkMax >= 2 && next.chunkMax <= CHUNK_HARD_MAX, "\uBD84\uD560 \uC791\uC5C5 \uC124\uC815 \uBC94\uC704\uB97C \uD655\uC778\uD558\uC138\uC694.");
-        assert(Number.isInteger(next.historyTurns) && next.historyTurns >= HISTORY_TURNS_MIN && next.historyTurns <= HISTORY_TURNS_MAX, "\uB300\uD654 \uAE30\uB85D \uC804\uC1A1 \uD134 \uC218 \uBC94\uC704\uB97C \uD655\uC778\uD558\uC138\uC694.");
+        assert2(Number.isInteger(next.timeout) && next.timeout >= 10 && next.timeout <= 3600 && Number.isInteger(next.maxInputChars) && next.maxInputChars >= 1e3 && next.maxInputChars <= MAX_INPUT_CHARS, "\uC124\uC815 \uBC94\uC704\uB97C \uD655\uC778\uD558\uC138\uC694.");
+        assert2(Number.isInteger(next.chunkTokens) && next.chunkTokens >= CHUNK_MIN_TOKENS && next.chunkTokens <= CHUNK_MAX_TOKENS && Number.isInteger(next.chunkMax) && next.chunkMax >= 2 && next.chunkMax <= CHUNK_HARD_MAX, "\uBD84\uD560 \uC791\uC5C5 \uC124\uC815 \uBC94\uC704\uB97C \uD655\uC778\uD558\uC138\uC694.");
+        assert2(Number.isInteger(next.historyTurns) && next.historyTurns >= HISTORY_TURNS_MIN && next.historyTurns <= HISTORY_TURNS_MAX, "\uB300\uD654 \uAE30\uB85D \uC804\uC1A1 \uD134 \uC218 \uBC94\uC704\uB97C \uD655\uC778\uD558\uC138\uC694.");
         next.chunking = next.chunking !== false;
         next.autoCompact = next.autoCompact === true;
         next.notifyOnComplete = next.notifyOnComplete === true;
@@ -23529,12 +24714,12 @@ ${auditPrompt}` : auditPrompt;
       }
     }
     async guardReplace() {
-      assert(!this.ioBusy, "\uD30C\uC77C\xB7\uCE90\uB9AD\uD130 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
-      if (this.dirty() || this.s.thread.length || this.s.candidates.some((c) => !c.status)) return this.confirm("\uC9C0\uAE08 \uC791\uC5C5\uC744 \uBC14\uAFC0\uAE4C\uC694?", "\uC6D0\uACE0\xB7\uC81C\uC791 \uB300\uD654\xB7\uC218\uC815\uC548\uC744 \uBC14\uAFC9\uB2C8\uB2E4. \uB0A8\uAE38 \uB0B4\uC6A9\uC774 \uC788\uC73C\uBA74 \uBA3C\uC800 \uC784\uC2DC \uC800\uC7A5\uD558\uC138\uC694.");
+      assert2(!this.ioBusy, "\uD30C\uC77C\xB7\uCE90\uB9AD\uD130 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
+      if (this.hasWorkspaceChanges()) return this.confirm("\uC9C0\uAE08 \uC791\uC5C5\uC744 \uBC14\uAFC0\uAE4C\uC694?", "\uC6D0\uACE0\xB7\uC81C\uC791 \uB300\uD654\xB7\uC218\uC815\uC548\xB7\uC678\uBD80 \uCC38\uACE0\uC790\uB8CC\xB7\uD504\uB9AC\uC14B \uC124\uC815\uC744 \uBC14\uAFC9\uB2C8\uB2E4. \uB0A8\uAE38 \uB0B4\uC6A9\uC774 \uC788\uC73C\uBA74 \uBA3C\uC800 \uC784\uC2DC \uC800\uC7A5\uD558\uC138\uC694.");
       return true;
     }
     async replaceSession(session) {
-      const preset = session.preset ? validatePresetState(session.preset) : clone(this.savedPreset ?? newPresetState());
+      const preset = session.preset ? validatePresetState(session.preset) : clone2(this.savedPreset ?? newPresetState());
       this.cancelRequest("\uC791\uC5C5 \uB300\uC0C1\uC774 \uBC14\uB00C\uC5B4 \uC694\uCCAD\uC744 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
       this.s = session;
       this.s.preset = preset;
@@ -23560,7 +24745,7 @@ ${auditPrompt}` : auditPrompt;
     }
     async loadCharacters() {
       const db = await this.api.getDatabase(["characters"]);
-      assert(db?.characters, "\uCE90\uB9AD\uD130 \uC811\uADFC \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+      assert2(db?.characters, "\uCE90\uB9AD\uD130 \uC811\uADFC \uAD8C\uD55C\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
       const chars2 = listCharacters(db).filter((c2) => c2 && (!c2.type || c2.type === "character"));
       let selected = null;
       await this.dialog("\uCE90\uB9AD\uD130 \uBD88\uB7EC\uC624\uAE30", (body) => {
@@ -23571,7 +24756,7 @@ ${auditPrompt}` : auditPrompt;
         })));
         body.append(this.field("\uC774\uB984\uC73C\uB85C \uCC3E\uAE30", "", draw, { tag: "input", placeholder: "\uCE90\uB9AD\uD130 \uAC80\uC0C9" }), this.b("\uD604\uC7AC \uC120\uD0DD\uB41C \uCE90\uB9AD\uD130", async () => {
           const c2 = await this.api.getCharacter();
-          assert(c2?.chaId && (!c2.type || c2.type === "character"), "\uD604\uC7AC \uC120\uD0DD\uB41C \uC77C\uBC18 \uCE90\uB9AD\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+          assert2(c2?.chaId && (!c2.type || c2.type === "character"), "\uD604\uC7AC \uC120\uD0DD\uB41C \uC77C\uBC18 \uCE90\uB9AD\uD130\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
           selected = c2.chaId;
           this.activeModal.close(true);
         }), results);
@@ -23579,7 +24764,7 @@ ${auditPrompt}` : auditPrompt;
       });
       if (!selected || !await this.guardReplace()) return;
       const latest = await this.api.getDatabase(["characters"]), c = listCharacters(latest).find((c2) => c2.chaId === selected);
-      assert(c, "\uB300\uC0C1 \uCE90\uB9AD\uD130\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(c, "\uB300\uC0C1 \uCE90\uB9AD\uD130\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.");
       await this.replaceSession(sessionFromCharacter(c));
     }
     async showRecovery(initial = false) {
@@ -23602,13 +24787,13 @@ ${auditPrompt}` : auditPrompt;
       this.toast("\uC800\uC7A5\uBCF8\uC744 \uBCF5\uC6D0\uD588\uC2B5\uB2C8\uB2E4. \uC9C4\uD589 \uC911\uC774\uB358 LLM \uC694\uCCAD\uC740 \uB2E4\uC2DC \uC804\uC1A1\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     }
     async saveHost() {
-      assert(!this.ioBusy, "\uC800\uC7A5 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
-      assert(this.started, "\uBA3C\uC800 \uC0C8 \uC791\uC5C5\uC744 \uC2DC\uC791\uD558\uAC70\uB098 \uC6D0\uACE0\uB97C \uC791\uC131\uD558\uC138\uC694.");
-      assert(this.s.draft.name?.trim(), "\uCE90\uB9AD\uD130 \uC774\uB984\uC744 \uC785\uB825\uD558\uC138\uC694.");
+      assert2(!this.ioBusy, "\uC800\uC7A5 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
+      assert2(this.started, "\uBA3C\uC800 \uC0C8 \uC791\uC5C5\uC744 \uC2DC\uC791\uD558\uAC70\uB098 \uC6D0\uACE0\uB97C \uC791\uC131\uD558\uC138\uC694.");
+      assert2(this.s.draft.name?.trim(), "\uCE90\uB9AD\uD130 \uC774\uB984\uC744 \uC785\uB825\uD558\uC138\uC694.");
       const fields = this.s.base ? FIELDS.filter((f) => !equal(this.s.base[f], this.s.draft[f])) : FIELDS;
       if (this.s.targetId && !fields.length) return this.toast("\uC800\uC7A5\uD560 \uC6D0\uACE0 \uBCC0\uACBD\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
       if (!await this.confirm(this.s.targetId ? "\uCE90\uB9AD\uD130\uC5D0 \uC800\uC7A5\uD560\uAE4C\uC694?" : "\uC0C8 \uCE90\uB9AD\uD130\uB85C \uB4F1\uB85D\uD560\uAE4C\uC694?", "\uBCC0\uACBD \uC601\uC5ED: " + fields.map((f) => fieldNames[f] ?? f).join(", ") + "\n\uC81C\uC791 \uB300\uD654\uC640 \uBBF8\uC801\uC6A9 \uC218\uC815\uC548\uC740 \uCE90\uB9AD\uD130\uC5D0 \uC800\uC7A5\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.")) return;
-      const captured = clone(this.s), revision = this.s.revision, draftGen = this.s.draftGen ?? 0, priorEditable = editable(this.s.draft);
+      const captured = clone2(this.s), revision = this.s.revision, draftGen = this.s.draftGen ?? 0, priorEditable = editable(this.s.draft);
       this.ioBusy = true;
       try {
         let saved;
@@ -23617,7 +24802,7 @@ ${auditPrompt}` : auditPrompt;
           if (result.conflicts.length) {
             const choices = await this.reviewSaveConflicts(captured, result);
             if (!choices) return;
-            assert(this.s.sessionId === captured.sessionId && this.s.revision === revision && (this.s.draftGen ?? 0) === draftGen, "\uAC80\uD1A0 \uC911 \uBD07\uBE4C\uB354 \uC6D0\uACE0\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC800\uC7A5\uD574 \uC8FC\uC138\uC694.");
+            assert2(this.s.sessionId === captured.sessionId && this.s.revision === revision && (this.s.draftGen ?? 0) === draftGen, "\uAC80\uD1A0 \uC911 \uBD07\uBE4C\uB354 \uC6D0\uACE0\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC800\uC7A5\uD574 \uC8FC\uC138\uC694.");
             result = await saveExisting(this.api, captured, { current: result.current, choices }, this.hostInfo);
           }
           saved = result.saved;
@@ -23626,7 +24811,7 @@ ${auditPrompt}` : auditPrompt;
         if (this.s.sessionId === captured.sessionId) {
           const hydratedSaved = hydrateMetaFields(saved);
           this.s.targetId = hydratedSaved.chaId;
-          this.s.source = clone(hydratedSaved);
+          this.s.source = clone2(hydratedSaved);
           delete this.s.source.chats;
           delete this.s.source.chatFolders;
           delete this.s.source.chatPage;
@@ -23712,7 +24897,7 @@ ${auditPrompt}` : auditPrompt;
       });
     }
     async showLoreSimulator() {
-      const h = this.h.bind(this), draft = clone(this.s.draft);
+      const h = this.h.bind(this), draft = clone2(this.s.draft);
       await this.dialog("\uB85C\uC5B4\uBD81 \uD65C\uC131\uD654 \uC2DC\uBBAC\uB808\uC774\uD130 (\uADFC\uC0AC\uCE58 \xB7 RE2JS)", (body) => {
         const sample = h("textarea", { class: "code", style: "min-height:90px", "aria-label": "\uC2DC\uBBAC\uB808\uC774\uC158 \uC0D8\uD50C \uB300\uD654", placeholder: "\uD55C \uC904\uC5D0 \uBA54\uC2DC\uC9C0 \uD558\uB098\uC529 \uC785\uB825\uD558\uC138\uC694.\n\uC608: \uB2EC\uBE5B \uD56D\uAD6C\uB85C \uD5A5\uD55C\uB2E4." });
         const turnInput = h("input", { type: "number", min: 1, max: 9999, value: 1, "aria-label": "\uD604\uC7AC \uD134 \uC218" });
@@ -23743,7 +24928,7 @@ ${auditPrompt}` : auditPrompt;
     async chooseCharx() {
       const file = await this.file(".charx");
       if (!file) return;
-      assert(file.size <= 100 * 1024 * 1024, "charx \uD30C\uC77C\uC740 100MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
+      assert2(file.size <= 100 * 1024 * 1024, "charx \uD30C\uC77C\uC740 100MiB \uC774\uD558\uB9CC \uC9C0\uC6D0\uD569\uB2C8\uB2E4.");
       if (!await this.guardReplace()) return;
       this.ioBusy = true;
       try {
@@ -23758,11 +24943,11 @@ ${auditPrompt}` : auditPrompt;
       }
     }
     async chooseCardOrModule() {
-      assert(!this.ioBusy, "\uD30C\uC77C\xB7\uCE90\uB9AD\uD130 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
+      assert2(!this.ioBusy, "\uD30C\uC77C\xB7\uCE90\uB9AD\uD130 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
       const file = await this.file(".charx,.png,.json,.risum");
       if (!file) return;
       const lower = String(file.name ?? "").toLowerCase();
-      assert(file.size <= (lower.endsWith(".charx") ? 100 * 1024 * 1024 : lower.endsWith(".json") ? MAX_CARD_JSON_BYTES : MAX_CARD_FILE_BYTES), "\uD30C\uC77C \uD06C\uAE30 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
+      assert2(file.size <= (lower.endsWith(".charx") ? 100 * 1024 * 1024 : lower.endsWith(".json") ? MAX_CARD_JSON_BYTES : MAX_CARD_FILE_BYTES), "\uD30C\uC77C \uD06C\uAE30 \uC0C1\uD55C\uC744 \uCD08\uACFC\uD588\uC2B5\uB2C8\uB2E4.");
       if (lower.endsWith(".charx") || lower.endsWith(".png") || lower.endsWith(".json")) {
         if (!await this.guardReplace()) return;
         this.ioBusy = true;
@@ -23832,7 +25017,7 @@ ${auditPrompt}` : auditPrompt;
         this.ioBusy = true;
         try {
           const persisted = await persistRisumAssets(this.api, parsed, { skipNames: existingNames });
-          assert(this.s.sessionId === snapSession && this.s.revision === snapRev, "\uBAA8\uB4C8 \uBCD1\uD569 \uC911 \uC6D0\uACE0\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.");
+          assert2(this.s.sessionId === snapSession && this.s.revision === snapRev, "\uBAA8\uB4C8 \uBCD1\uD569 \uC911 \uC6D0\uACE0\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.");
           const plan = planModuleMerge(persisted.asCharacter, this.s.draft);
           const nextDraft = plan.draft;
           let addedAssets = 0;
@@ -23848,7 +25033,7 @@ ${auditPrompt}` : auditPrompt;
             }
           }
           if (!plan.changed && !addedAssets) return this.toast("\uCD94\uAC00\uD560 \uC0C8 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4(\uBAA8\uB450 \uC911\uBCF5).");
-          const beforeDraft = clone(this.s.draft), prevLore = loreSelection(this.s), prevRev = this.s.revision;
+          const beforeDraft = clone2(this.s.draft), prevLore = loreSelection(this.s), prevRev = this.s.revision;
           this.s.draft = nextDraft;
           this.s.loreIncluded = [...prevLore, ...Array(plan.addedLoreCount).fill(true)];
           this.touch();
@@ -23894,9 +25079,9 @@ ${auditPrompt}` : auditPrompt;
         { label: "PNG \uCE74\uB4DC (.png)", value: "png", kind: "primary" }
       ]);
       if (!choice) return;
-      assert(!this.ioBusy, "\uB2E4\uB978 \uD30C\uC77C\xB7\uC800\uC7A5 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
+      assert2(!this.ioBusy, "\uB2E4\uB978 \uD30C\uC77C\xB7\uC800\uC7A5 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
       this.ioBusy = true;
-      const char = clone(this.s.draft), meta = clone(this.s.cardMeta);
+      const char = clone2(this.s.draft), meta = clone2(this.s.cardMeta);
       const safeName = (char.name || "character").replace(/[<>:"/\\|?*]/g, "_");
       try {
         if (!await this.confirmPreExport(char, meta, choice)) return;
@@ -23916,9 +25101,9 @@ ${auditPrompt}` : auditPrompt;
       }
     }
     async downloadCharx() {
-      assert(!this.ioBusy, "\uB2E4\uB978 \uD30C\uC77C\xB7\uC800\uC7A5 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
+      assert2(!this.ioBusy, "\uB2E4\uB978 \uD30C\uC77C\xB7\uC800\uC7A5 \uC791\uC5C5\uC774 \uC9C4\uD589 \uC911\uC785\uB2C8\uB2E4.");
       this.ioBusy = true;
-      const char = clone(this.s.draft), meta = clone(this.s.cardMeta);
+      const char = clone2(this.s.draft), meta = clone2(this.s.cardMeta);
       try {
         if (!await this.confirmPreExport(char, meta, "charx")) return;
         const notices = [];
@@ -23942,7 +25127,7 @@ ${auditPrompt}` : auditPrompt;
       return this.dialog(title, (body) => body.append(this.h("p", { style: "white-space:pre-wrap;line-height:1.8" }, text)), [{ label: "\uCDE8\uC18C", value: false }, { label: "\uD655\uC778", value: true, kind: "primary" }]);
     }
     dialog(title, populate, actions = [{ label: "\uB2EB\uAE30", value: null }]) {
-      assert(!this.activeModal, "\uBA3C\uC800 \uC5F4\uB824 \uC788\uB294 \uCC3D\uC744 \uB2EB\uC544 \uC8FC\uC138\uC694.");
+      assert2(!this.activeModal, "\uBA3C\uC800 \uC5F4\uB824 \uC788\uB294 \uCC3D\uC744 \uB2EB\uC544 \uC8FC\uC138\uC694.");
       const h = this.h.bind(this), previousFocus = this.doc.activeElement;
       const overlay = h("div", { class: "modal-overlay" }), headingId = "dialog-" + uid();
       const modal = h("section", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": headingId });

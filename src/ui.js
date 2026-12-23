@@ -26,10 +26,11 @@ import {
   DEFAULT_AUTO_COMPACT, DEFAULT_COMPACT_THRESHOLD_CHARS, COMPACT_THRESHOLD_OPTIONS,
   compactThread, shouldAutoCompact, normalizeCompaction, clampSummary,
 } from './compaction.js';
-import { detectMentionTrigger, applyMention, buildMentionCatalog, filterMentions, resolveMentionHints } from './mentions.js';
+import { detectMentionTrigger, applyMention, buildMentionCatalog, filterMentions, resolveMentionHints, sanitizeExternalMentions } from './mentions.js';
 import { CompletionNotifier, buildCompletionNoticeText } from './notifier.js';
 import { auditDraft, repairOrphanLorebooks, formatAuditPrompt, preExportCheck } from './audit.js';
-import { planDraftPort, planModuleMerge } from './porting.js';
+import { planDraftPort, planModuleMerge, cloneModuleLorebooks } from './porting.js';
+import { MAX_EXTERNAL_REFS, externalRefNum, readDbSources, makeModuleLoreRef, makeCharacterLoreRef, makePersonaRef, addExternalRefs, clonePersonasToDraft } from './db-refs.js';
 import { estimateCharacterBudget } from './tokens.js';
 import { previewDraftCbs } from './cbs-preview.js';
 import { simulateLorebook } from './lore-sim.js';
@@ -431,6 +432,22 @@ export class Workshop {
     const base = this.s.base, draft = this.s.draft;
     return FIELDS.some((f) => !equal(base[f], draft[f]));
   }
+  presetDirty() {
+    const strip = (p) => {
+      const base = p && typeof p === 'object' ? p : newPresetState();
+      const { pane, selected, ...rest } = base;
+      return rest;
+    };
+    return !equal(strip(this.s.preset), strip(this.savedPreset));
+  }
+  hasWorkspaceChanges() {
+    return this.dirty()
+      || this.s.thread.length > 0
+      || this.s.candidates.some((c) => !c.status)
+      || Boolean(String(this.s.brief ?? '').trim())
+      || Boolean(this.s.externalRefs?.length)
+      || this.presetDirty();
+  }
   toast(message, bad = false) {
     this.toastEl?.remove(); clearTimeout(this.toastTimer);
     const toast = this.h('div', { class: 'toast' + (bad ? ' bad' : ''), role: bad ? 'alert' : 'status' }, this.h('span', { class: 'toast-text' }, message));
@@ -663,6 +680,7 @@ export class Workshop {
         this.b('charx 열기', () => this.chooseCharx()),
         this.b('카드·모듈 열기', () => this.chooseCardOrModule(), 'small', { 'data-action': 'import-card-module' }),
         this.b('다른 봇에서 가져오기', () => this.showPortFromCharacter(), 'small', { 'data-action': 'port-from-char' }),
+        this.b('DB 참조·복제', () => this.showDbLibraryModal(), 'small', { 'data-action': 'db-library' }),
         this.b('건강검진', () => this.showHealthCheck(), 'small', { 'data-action': 'health-check' })),
       h('div', { class: 'toolbar-saves' },
         this.b('임시 저장', async () => { await this.saveSlot('manual'); this.toast('수동 임시 저장본을 갱신했습니다.'); }),
@@ -829,6 +847,98 @@ export class Workshop {
     if (this.budgetCardEl?.isConnected) { this.fillBudgetCard(this.budgetCardEl); return; }
     for (const card of this.doc?.querySelectorAll?.('.budget-card') ?? []) this.fillBudgetCard(card);
   }
+  renderExternalRefsCard(container) {
+    const h = this.h.bind(this), s = this.s;
+    const refs = Array.isArray(s.externalRefs) ? s.externalRefs : [];
+    const activeCount = refs.filter((r) => r && r.enabled !== false).length;
+    const card = h('section', { class: 'ext-ref-card', 'aria-label': '외부 DB 참고자료' });
+    card.append(h('div', { class: 'row between' },
+      h('strong', {}, `외부 DB 참고자료 (${activeCount}/${refs.length}개 활성)`),
+      h('div', { class: 'row' },
+        this.b('＋ DB 참조·복제', () => this.showDbLibraryModal(), 'small', { 'data-action': 'overview-db-library' }),
+        refs.length ? this.b('전체 해제', () => {
+          s.externalRefs = [];
+          s.promptRevision++;
+          this.touch(false);
+          this.refreshCandidateCards();
+          this.renderEditor();
+          this.toast('외부 DB 참고자료를 모두 해제했습니다.');
+        }, 'small danger', { 'data-action': 'ext-ref-clear' }) : null)));
+    if (!refs.length) {
+      card.append(h('p', { class: 'muted' }, '모듈 로어북·다른 봇 로어북·페르소나를 호스트 DB에서 읽어 읽기 전용 참고자료로 LLM에 함께 전달하거나 원고로 복제할 수 있습니다. 호스트 DB와 캐릭터 저장본은 변경하지 않습니다.'));
+    } else {
+      card.append(h('p', { class: 'muted' }, '켜진 항목만 직접·프리셋 요청의 참고자료(REFERENCE_CONTEXT.externalReferences)에 읽기 전용으로 포함되며 @외부참고#N으로 지목할 수 있습니다.'));
+      refs.forEach((r, i) => {
+        const refNum = externalRefNum(r, i);
+        const disabled = r.enabled === false;
+        const kindLabel = r.kind === 'moduleLore' ? '모듈로어' : r.kind === 'characterLore' ? '봇로어' : '페르소나';
+        const toggle = this.check(`@외부참고#${refNum}`, !disabled, (on) => {
+          r.enabled = on;
+          s.promptRevision++;
+          this.touch(false);
+          this.refreshCandidateCards();
+          this.renderEditor();
+        });
+        const previewLines = [];
+        if (r.kind !== 'persona' && r.key) previewLines.push(`키워드: ${r.key}`);
+        if (r.kind !== 'persona' && r.secondkey) previewLines.push(`보조 키워드: ${r.secondkey}`);
+        previewLines.push(r.content || '(본문 없음)');
+        if (r.kind === 'persona' && r.note) previewLines.push(`[메모]\n${r.note}`);
+        card.append(h('div', { class: 'ext-ref-row' + (disabled ? ' disabled' : ''), 'data-ext-ref': r.id },
+          h('div', { class: 'row between' },
+            h('div', { class: 'row', style: 'min-width:0' },
+              toggle,
+              h('span', { class: 'ext-ref-badge' + (disabled ? ' excluded' : '') }, disabled ? '제외됨' : kindLabel),
+              h('strong', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, `${r.sourceName} / ${r.label}`)),
+            h('div', { class: 'row' },
+              this.b('원고로 복제', () => this.cloneSingleExternalRef(r), 'small', { 'data-action': 'ext-ref-clone' }),
+              this.b('제거', () => {
+                s.externalRefs = refs.filter((_, idx) => idx !== i);
+                s.promptRevision++;
+                this.touch(false);
+                this.refreshCandidateCards();
+                this.renderEditor();
+              }, 'small danger', { 'data-action': 'ext-ref-remove' }))),
+          h('details', {},
+            h('summary', {}, `본문 미리보기 (${(r.content ?? '').length.toLocaleString('ko-KR')}자)`),
+            h('pre', { class: 'diff', style: 'max-height:160px;overflow:auto;white-space:pre-wrap' }, previewLines.join('\n')))));
+      });
+    }
+    container.append(card);
+  }
+  cloneSingleExternalRef(ref) {
+    assert(!this.job, '요청 처리 중에는 원고로 복제할 수 없습니다.');
+    const beforeDraft = clone(this.s.draft), prevLore = loreSelection(this.s), prevRev = this.s.revision;
+    let plan;
+    if (ref.kind === 'persona') {
+      plan = clonePersonasToDraft([ref], this.s.draft, this.s.brief, this.s.preset, 'lorebook');
+    } else {
+      const entry = {
+        comment: Object.hasOwn(ref, 'rawComment') ? ref.rawComment : ref.label,
+        key: ref.key ?? '',
+        secondkey: ref.secondkey ?? '',
+        content: ref.content ?? '',
+        insertorder: Number.isFinite(ref.insertorder) ? ref.insertorder : 100,
+        mode: ref.mode ?? 'normal',
+        alwaysActive: Boolean(ref.alwaysActive),
+        selective: Boolean(ref.selective),
+        useRegex: Boolean(ref.useRegex),
+        ...(Number.isFinite(ref.activationPercent) ? { activationPercent: ref.activationPercent } : {}),
+        ...(ref.sourceEnabled === false ? { enabled: false } : {}),
+        ...(ref.caseSensitive !== undefined ? { extentions: { risu_case_sensitive: Boolean(ref.caseSensitive) } } : {}),
+        ...(ref.folder ? { folder: ref.folder } : {}),
+      };
+      const bundle = [...(Array.isArray(ref.ancestors) ? clone(ref.ancestors) : []), entry];
+      plan = cloneModuleLorebooks(bundle, this.s.draft, [bundle.length - 1]);
+    }
+    if (!plan.changed) return this.toast('이미 원고에 동일한 항목이 있습니다.');
+    this.s.draft = plan.draft;
+    this.s.loreIncluded = loreSelection({ draft: plan.draft, loreIncluded: [...prevLore, ...Array(plan.addedLoreCount).fill(true)] });
+    this.touch();
+    this.s.undo = { candidateId: null, sessionId: this.s.sessionId, revision: this.s.revision, draftGen: this.s.draftGen, promptRevision: this.s.promptRevision, restoreRevision: prevRev, before: beforeDraft, loreIncluded: prevLore, label: '외부 참고 복제 · ' + plan.summary.join(', ') };
+    this.render();
+    this.toast('복제 완료: ' + plan.summary.join(' · '));
+  }
   renderLocalCbsPreview(container, sourceGetter, label) {
     const h = this.h.bind(this);
     const userInput = h('input', { value: '사용자', 'aria-label': `${label} 미리보기 사용자 이름`, placeholder: '사용자 이름' });
@@ -894,6 +1004,7 @@ export class Workshop {
         this.field('제작 노트 · LLM과 공유할 방향', s.brief, v => { s.brief = v; this.touch(); }, { placeholder: '장르, 사용자 역할, 원하는 분위기, 지켜야 할 규칙, 아직 정하지 못한 부분…', style: 'min-height:220px' }),
         h('p', { class: 'muted' }, '제작 노트와 대화 기록은 작업 저장본에 보관됩니다. 캐릭터 본문에는 승인한 원고만 저장됩니다.'));
       this.renderBudgetCard(body);
+      this.renderExternalRefsCard(body);
     } else if (s.tab === 'description') {
       const biasWrap = h('div', { class: 'stack', style: 'gap:8px' });
       const drawBias = () => {
@@ -993,7 +1104,7 @@ export class Workshop {
         h('div', { class: 'card stack' },
           h('strong', {}, `이번 요청에 포함할 로어북 · ${s.loreIncluded.filter((on, i) => on && !isLoreFolder(list[i])).length}/${loreCount}개`),
           h('p', { class: 'muted' }, '체크한 현재 원고 항목만 직접·프리셋 요청에 포함합니다. 폴더의 체크는 안의 항목 전체를 한 번에 바꿉니다. 원본과 ‘항상 활성화’ 설정은 유지됩니다. 이전 대화에 이미 적힌 내용은 유지되며, 설치 모듈의 로어북은 프리셋 > 모듈에서 별도로 선택합니다.'),
-          h('div', { class: 'row' }, this.b('전체 포함', () => { s.loreIncluded = list.map(() => true); inclusionChanged(); }, 'small'), this.b('전체 제외', () => { s.loreIncluded = list.map(() => false); inclusionChanged(); }, 'small'), this.b('활성화 시뮬레이터', () => this.showLoreSimulator(), 'small primary', { 'data-action': 'lore-simulator' }))),
+          h('div', { class: 'row' }, this.b('전체 포함', () => { s.loreIncluded = list.map(() => true); inclusionChanged(); }, 'small'), this.b('전체 제외', () => { s.loreIncluded = list.map(() => false); inclusionChanged(); }, 'small'), this.b('DB 로어북 참조·복제', () => this.showDbLibraryModal('modules'), 'small', { 'data-action': 'lore-db-library' }), this.b('활성화 시뮬레이터', () => this.showLoreSimulator(), 'small primary', { 'data-action': 'lore-simulator' }))),
         h('details', {}, h('summary', {}, '로어북 전역 설정 (loreSettings)'), h('div', { class: 'card stack' },
           h('div', { class: 'grid2' },
             this.field('토큰 예산 (tokenBudget)', s.draft.loreSettings?.tokenBudget ?? 99999, v => setLoreSetting('tokenBudget', Math.max(0, Math.round(Number(v) || 0))), { tag: 'input', type: 'number', min: 0, max: 200000 }),
@@ -1388,7 +1499,8 @@ export class Workshop {
   async submitResend({ popCount, task, text, images, files, scope }) {
     assert(!this.job && !this.imageLoading, '요청 또는 파일 처리 중입니다.');
     const targetTask = TASKS[task] ? task : this.task;
-    const trimmed = String(text ?? '').trim() || (files?.length ? '첨부한 파일을 확인하고 현재 요청 작업에 맞게 분석해 주세요.' : images?.length ? '첨부한 화면을 확인하고 현재 요청 작업에 맞게 분석해 주세요.' : '');
+    const rawTrimmed = String(text ?? '').trim() || (files?.length ? '첨부한 파일을 확인하고 현재 요청 작업에 맞게 분석해 주세요.' : images?.length ? '첨부한 화면을 확인하고 현재 요청 작업에 맞게 분석해 주세요.' : '');
+    const trimmed = sanitizeExternalMentions(rawTrimmed, this.s);
     assert(trimmed, '재송신할 내용이나 첨부 파일이 필요합니다.');
     const frozenHistory = this.s.thread.slice(0, Math.max(0, this.s.thread.length - popCount));
     const scopeInfo = scope ?? null;
@@ -1471,10 +1583,11 @@ export class Workshop {
     const trigger = detectMentionTrigger(input.value, input.selectionStart);
     if (!trigger) { this.mentionState = null; popup.hidden = true; popup.replaceChildren(); return; }
     const loreKey = (this.s.loreIncluded ?? []).map((v) => (v ? '1' : '0')).join('');
+    const extKey = (this.s.externalRefs ?? []).map((r, i) => `${externalRefNum(r, i)}:${r.id}:${r.enabled === false ? 0 : 1}:${r.label ?? ''}`).join('|');
     const gen = this.s.draftGen ?? 0;
     let cat = this._mentionCatalogCache;
-    if (!cat || cat.sessionId !== this.s.sessionId || cat.draftRef !== this.s.draft || cat.draftGen !== gen || cat.loreKey !== loreKey) {
-      cat = { sessionId: this.s.sessionId, draftRef: this.s.draft, draftGen: gen, loreKey, catalog: buildMentionCatalog(this.s) };
+    if (!cat || cat.sessionId !== this.s.sessionId || cat.draftRef !== this.s.draft || cat.draftGen !== gen || cat.loreKey !== loreKey || cat.extKey !== extKey) {
+      cat = { sessionId: this.s.sessionId, draftRef: this.s.draft, draftGen: gen, loreKey, extKey, catalog: buildMentionCatalog(this.s) };
       this._mentionCatalogCache = cat;
     }
     const items = filterMentions(cat.catalog, trigger.query, 10);
@@ -1842,12 +1955,14 @@ export class Workshop {
   }
   undoAvailable() {
     const undo = this.s.undo;
-    return !!undo && undo.sessionId === this.s.sessionId && undo.revision === this.s.revision && (undo.draftGen === undefined || undo.draftGen === (this.s.draftGen ?? 0)) && !this.job;
+    return !!undo && undo.sessionId === this.s.sessionId && undo.revision === this.s.revision && (undo.draftGen === undefined || undo.draftGen === (this.s.draftGen ?? 0)) && (undo.promptRevision === undefined || undo.promptRevision === this.s.promptRevision) && !this.job;
   }
   undoApplied() {
     assert(this.undoAvailable(), '적용 이후 원고가 바뀌어 되돌릴 수 없습니다.');
     const undo = this.s.undo, candidate = undo.candidateId ? this.s.candidates.find((c) => c.id === undo.candidateId) : null;
     this.s.draft = clone(undo.before);
+    if (Object.hasOwn(undo, 'beforeBrief')) this.s.brief = undo.beforeBrief;
+    if (Object.hasOwn(undo, 'beforePreset')) { this.s.preset = clone(undo.beforePreset); this.s.promptRevision++; }
     this.s.loreIncluded = loreSelection({ draft: this.s.draft, loreIncluded: undo.loreIncluded });
     this.s.revision = undo.restoreRevision;
     this.s.draftGen = (this.s.draftGen ?? 0) + 1;
@@ -1870,7 +1985,8 @@ export class Workshop {
   requestWithScope(task) {
     const s = this.s;
     const files = requestFiles(s, task), images = requestImages(s, task);
-    const request = (s.requests[task] ?? '').trim() || (files.length ? '첨부한 파일을 확인하고 현재 요청 작업에 맞게 분석해 주세요.' : images.length ? '첨부한 화면을 확인하고 현재 요청 작업에 맞게 분석해 주세요.' : '');
+    const rawRequest = (s.requests[task] ?? '').trim() || (files.length ? '첨부한 파일을 확인하고 현재 요청 작업에 맞게 분석해 주세요.' : images.length ? '첨부한 화면을 확인하고 현재 요청 작업에 맞게 분석해 주세요.' : '');
+    const request = sanitizeExternalMentions(rawRequest, s);
     const selectedIndex = s.selected[task] ?? 0;
     const scope = this.scopeOnly && ['lorebook', 'regex'].includes(task) && (s.draft[task === 'lorebook' ? 'globalLore' : 'customscript'] ?? []).length ? (task === 'lorebook' ? 'l' : 'r') + selectedIndex : null;
     if (task === 'lorebook' && scope) {
@@ -2011,7 +2127,7 @@ export class Workshop {
       if (parsed.data === null) return parsed;
       return reviewPacket(parsed, draft, (item) => { assert(!job.cancelled, '요청을 취소했습니다.'); return this.chooseTextRange(item); });
     };
-    const ask = async (stepMessages, stepText, stepAttachments = { images: [], files: [] }) => {
+    const ask = async (stepMessages, stepText, stepAttachments = { images: [], files: [] }, stepFocus = null) => {
       raw = await callModel(this.api, stepMessages, this.settings.model, this.settings.timeout, job);
       guard('요청 이후 작업 대상·원고·프롬프트가 바뀌어 응답을 폐기했습니다.');
       try { return await receive(raw, staged); } catch (error) {
@@ -2025,7 +2141,7 @@ export class Workshop {
           if (action !== 'retry') { error.message += ' (재요청하지 않았습니다)'; throw error; }
           const hint = '[주의] 직전 응답에 JSON 객체가 없었다. 응답 전체를 {"schemaVersion":2,"task":"workshop","data":{"reply":"…","changes":[]}} 형식의 JSON 객체 하나로만 작성하라.';
           notes.push('JSON 형식이 없어 한 번 다시 요청했습니다.');
-          const retry = this.previewRequest(task, false, { session: stagedSession(), text: stepText + '\n\n' + hint, images: stepAttachments.images, files: stepAttachments.files });
+          const retry = this.previewRequest(task, false, { session: stagedSession(), text: stepText + '\n\n' + hint, images: stepAttachments.images, files: stepAttachments.files, focus: stepFocus });
           assert(!retry.issues.length, '프리셋 조립 오류:\n' + retry.issues.join('\n'));
           inputSize(retry.messages, this.settings.maxInputChars);
           raw = await callModel(this.api, retry.messages, this.settings.model, this.settings.timeout, job);
@@ -2040,7 +2156,7 @@ export class Workshop {
         if (!await this.confirmRetry(purpose, error, hint)) { error.message += ' (재요청하지 않았습니다)'; throw error; }
         guard('요청 이후 작업 대상·원고·프롬프트가 바뀌어 응답을 폐기했습니다.');
         notes.push(note);
-        const retry = this.previewRequest(task, false, { session: stagedSession(), text: stepText + '\n\n' + hint, images: stepAttachments.images, files: stepAttachments.files });
+        const retry = this.previewRequest(task, false, { session: stagedSession(), text: stepText + '\n\n' + hint, images: stepAttachments.images, files: stepAttachments.files, focus: stepFocus });
         assert(!retry.issues.length, '프리셋 조립 오류:\n' + retry.issues.join('\n'));
         inputSize(retry.messages, this.settings.maxInputChars);
         raw = await callModel(this.api, retry.messages, this.settings.model, this.settings.timeout, job);
@@ -2098,11 +2214,12 @@ export class Workshop {
         job.label = `${TASKS[task].label} · 구간 ${index}/${total}`; this.jobStatus();
         assert(!job.cancelled, '요청을 취소했습니다.');
         const stepText = `${requestText}\n\n[분할 작업 ${index}/${total}] 이번 구간: ${next.title}\n${next.instruction}\n이전 구간의 결과는 이미 현재안에 반영되어 있다. 이번 구간만 작성하고, 아직 남은 구간이 있으면 plan에 남은 것만 다시 적어라(이번 구간은 제외). 남은 구간이 없으면 plan을 생략하라.`;
-        const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: parts.length ? focusOf(next.title + '\n' + next.instruction) : null });
+        const stepFocus = parts.length ? focusOf(next.title + '\n' + next.instruction) : null;
+        const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: stepFocus });
         assert(!step.issues.length, '프리셋 조립 오류:\n' + step.issues.join('\n'));
         inputSize(step.messages, this.settings.maxInputChars);
         chunkAttempts++;
-        packet = await ask(step.messages, stepText);
+        packet = await ask(step.messages, stepText, undefined, stepFocus);
         const planned = packet.plan ?? remaining.slice(1);
         const prevParts = parts.length;
         absorb(packet, `구간 ${index} · ${next.title}`);
@@ -2132,10 +2249,11 @@ export class Workshop {
             missing.length = 0;
             job.label = TASKS[task].label + ' · 결손 보충'; this.jobStatus();
             const stepText = requestText + '\n\n' + hint;
-            const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: focusOf('', lost) });
+            const supFocus = focusOf('', lost);
+            const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: supFocus });
             assert(!step.issues.length, '프리셋 조립 오류:\n' + step.issues.join('\n'));
             inputSize(step.messages, this.settings.maxInputChars);
-            packet = await ask(step.messages, stepText);
+            packet = await ask(step.messages, stepText, undefined, supFocus);
             absorb(packet, '결손 보충');
             if (missing.length) notes.push(`보충 요청에서도 일부 항목(${missing.length}개)의 블록이 오지 않았습니다.`);
             else if (parts.length > beforeParts) notes.push(`빠진 항목 ${lost.length}개를 다시 요청해 받았습니다.`);
@@ -2326,6 +2444,301 @@ export class Workshop {
     this.render();
     this.toast('가져오기 완료: ' + plan.summary.join(' · '));
   }
+  // --- Host DB reference & clone library (strictly read-only toward host DB) ---
+  async showDbLibraryModal(initialTab = 'modules') {
+    assert(!this.job, '요청 처리 중에는 DB 참조·복제 라이브러리를 열 수 없습니다.');
+    const snapSessionId = this.s.sessionId;
+    const sources = await readDbSources(this.api, this.s.targetId);
+    assert(this.s.sessionId === snapSessionId && !this.job, '작업 상태가 바뀌어 DB 라이브러리를 열지 않았습니다.');
+    const validTab = ['modules', 'characters', 'personas'].includes(initialTab) ? initialTab : 'modules';
+    let tab = validTab;
+    let query = '';
+    let selectedModuleId = sources.modules[0]?.id ?? null;
+    let selectedCharId = sources.characters[0]?.chaId ?? null;
+    const hasPreset = Boolean(this.s.preset?.preset);
+    let personaMode = validTab === 'personas' && this.s.tab === 'preset' && hasPreset ? 'preset' : 'lorebook';
+    const moduleSel = new Map();
+    const charSel = new Map();
+    const personaSel = new Set();
+    const getSet = (map, key) => { let set = map.get(key); if (!set) { set = new Set(); map.set(key, set); } return set; };
+    const totalCounts = () => {
+      let m = 0, c = 0;
+      for (const set of moduleSel.values()) m += set.size;
+      for (const set of charSel.values()) c += set.size;
+      return { m, c, p: personaSel.size, total: m + c + personaSel.size };
+    };
+    const matchText = (q, ...parts) => !q || parts.some((x) => String(x ?? '').toLowerCase().includes(q));
+    const entryMatches = (e, q) => matchText(q, e.comment, e.key, e.secondkey, e.content);
+
+    const collectSelectedRefs = () => {
+      const incoming = [];
+      for (const mod of sources.modules) {
+        const set = moduleSel.get(mod.id);
+        if (!set?.size) continue;
+        for (const idx of [...set].sort((a, b) => a - b)) {
+          const entry = mod.lorebook[idx];
+          if (entry && !isLoreFolder(entry)) incoming.push(makeModuleLoreRef(mod, entry, idx));
+        }
+      }
+      for (const ch of sources.characters) {
+        const set = charSel.get(ch.chaId);
+        if (!set?.size) continue;
+        for (const idx of [...set].sort((a, b) => a - b)) {
+          const entry = ch.globalLore[idx];
+          if (entry && !isLoreFolder(entry)) incoming.push(makeCharacterLoreRef(ch, entry, idx));
+        }
+      }
+      for (const p of sources.personas) {
+        if (personaSel.has(p.index)) incoming.push(makePersonaRef(p, p.index));
+      }
+      return incoming;
+    };
+
+    const action = await this.dialog('DB 참조 · 복제 라이브러리', (body) => {
+      const h = this.h.bind(this);
+      const tabBar = h('div', { class: 'db-ref-tabs', role: 'tablist' });
+      const content = h('div', { class: 'stack', style: 'gap:8px' });
+      const countEl = h('span', { class: 'muted', role: 'status' });
+      const addRefBtn = this.b('선택 항목 참조에 추가', () => {
+        if (!totalCounts().total) { this.toast('먼저 항목을 선택해 주세요.', true); return; }
+        let preview;
+        try {
+          const incoming = collectSelectedRefs();
+          preview = addExternalRefs(this.s.externalRefs ?? [], incoming, this.s.externalRefSeq ?? 1);
+        } catch (err) {
+          this.toast(err.message, true);
+          return;
+        }
+        if (!preview.addedCount) {
+          this.toast('이미 같은 항목이 외부 참고자료에 있습니다.');
+          return;
+        }
+        this.activeModal.close({ type: 'ref', preview });
+      }, '', { 'data-action': 'db-add-ref' });
+      const cloneBtn = this.b('선택 항목 원고로 복제', () => {
+        if (!totalCounts().total) { this.toast('먼저 항목을 선택해 주세요.', true); return; }
+        this.activeModal.close({ type: 'clone' });
+      }, 'primary', { 'data-action': 'db-clone-to-draft' });
+
+      const updateFooter = () => {
+        const c = totalCounts();
+        const remainingSlots = Math.max(0, MAX_EXTERNAL_REFS - (this.s.externalRefs?.length ?? 0));
+        countEl.textContent = c.total
+          ? `선택됨: 모듈 로어 ${c.m}개 · 봇 로어 ${c.c}개 · 페르소나 ${c.p}개 (참조 잔여 ${remainingSlots}개)`
+          : `선택한 항목이 없습니다. (참조 잔여 ${remainingSlots}개)`;
+        addRefBtn.disabled = c.total === 0;
+        cloneBtn.disabled = c.total === 0;
+      };
+
+      const renderTabs = () => {
+        tabBar.replaceChildren(...[
+          ['modules', `모듈 로어북 (${sources.modules.length})`],
+          ['characters', `다른 봇 로어북 (${sources.characters.length})`],
+          ['personas', `페르소나 (${sources.personas.length})`],
+        ].map(([id, label]) => this.b(label, () => { tab = id; renderTabs(); renderContent(); }, 'db-ref-tab' + (tab === id ? ' active' : ''), { 'data-db-tab': id, role: 'tab', 'aria-selected': String(tab === id) })));
+      };
+
+      const renderLoreTab = (kind) => {
+        const isMod = kind === 'modules';
+        const err = isMod ? sources.errors.modules : sources.errors.characters;
+        if (err) content.append(h('p', { class: 'warn' }, err));
+        const list = isMod ? sources.modules : sources.characters;
+        const loreOf = (src) => (isMod ? src.lorebook : src.globalLore) ?? [];
+        const idOf = (src) => (isMod ? src.id : src.chaId);
+        const selMap = isMod ? moduleSel : charSel;
+        const q = query.trim().toLowerCase();
+        const filteredSources = list.filter((src) => matchText(q, src.name, src.namespace, src.description, src.desc) || loreOf(src).some((e) => !isLoreFolder(e) && entryMatches(e, q)));
+        if (!filteredSources.length) {
+          if (!err) content.append(h('div', { class: 'empty' }, list.length ? '검색어와 일치하는 항목이 없습니다.' : (isMod ? '설치된 모듈이 없습니다.' : '조회 가능한 다른 캐릭터가 없습니다.')));
+          return;
+        }
+        let activeId = isMod ? selectedModuleId : selectedCharId;
+        if (!filteredSources.some((src) => idOf(src) === activeId)) {
+          activeId = idOf(filteredSources[0]);
+          if (isMod) selectedModuleId = activeId;
+          else selectedCharId = activeId;
+        }
+        const activeSource = filteredSources.find((src) => idOf(src) === activeId);
+        const sourceMatched = Boolean(q) && matchText(q, activeSource.name, activeSource.namespace, activeSource.description, activeSource.desc);
+        const srcEntries = loreOf(activeSource)
+          .map((e, i) => ({ e, i }))
+          .filter(({ e }) => e && !isLoreFolder(e) && (sourceMatched || entryMatches(e, q)));
+        const activeSet = getSet(selMap, activeId);
+        const sourcePane = h('div', { class: 'db-ref-pane', 'aria-label': isMod ? '모듈 목록' : '캐릭터 목록' },
+          filteredSources.map((src) => {
+            const id = idOf(src);
+            const count = loreOf(src).filter((e) => e && !isLoreFolder(e)).length;
+            const picked = selMap.get(id)?.size ?? 0;
+            return this.b(`${src.name} (${picked ? `${picked}/` : ''}${count})`, () => {
+              if (isMod) selectedModuleId = id;
+              else selectedCharId = id;
+              renderContent();
+            }, 'listitem' + (id === activeId ? ' active' : ''));
+          }));
+        const entryPane = h('div', { class: 'db-ref-pane', 'aria-label': '로어북 항목 목록' },
+          h('div', { class: 'row between' },
+            h('strong', {}, `${activeSource.name} · ${srcEntries.length}개 항목`),
+            h('div', { class: 'row' },
+              this.b('전체 선택', () => { srcEntries.forEach(({ i }) => activeSet.add(i)); updateFooter(); renderContent(); }, 'small'),
+              this.b('선택 해제', () => { srcEntries.forEach(({ i }) => activeSet.delete(i)); updateFooter(); renderContent(); }, 'small'))),
+          ...(srcEntries.length ? srcEntries.map(({ e, i }) => {
+            const label = `${i + 1}. ${e.comment || e.key || '로어북'}`;
+            const cb = this.check(label, activeSet.has(i), (on) => { if (on) activeSet.add(i); else activeSet.delete(i); updateFooter(); });
+            return h('div', { class: 'db-ref-item' },
+              cb,
+              h('span', { class: 'muted' }, e.key ? `키: ${e.key.slice(0, 60)}` : `본문 ${e.content.length.toLocaleString('ko-KR')}자`),
+              h('details', {},
+                h('summary', {}, '본문 미리보기'),
+                h('pre', { class: 'diff', style: 'max-height:130px;overflow:auto;white-space:pre-wrap' }, e.content || '(빈 본문)')));
+          }) : [h('p', { class: 'muted' }, '표시할 로어북 항목이 없습니다.')]));
+        content.append(h('div', { class: 'db-ref-grid' }, sourcePane, entryPane));
+      };
+
+      const renderPersonaTab = () => {
+        if (sources.errors.personas) content.append(h('p', { class: 'warn' }, sources.errors.personas));
+        const q = query.trim().toLowerCase();
+        const filtered = sources.personas.filter((p) => matchText(q, p.name, p.personaPrompt, p.note));
+        const personaOptions = [
+          ['lorebook', '로어북 항목으로 복제', false],
+          ['desc', '캐릭터 설명 끝에 추가', false],
+          ['brief', '제작 노트에 추가', false],
+          ['preset', hasPreset ? '프리셋 환경(userName·persona)에 불러오기' : '프리셋 환경에 불러오기 (먼저 프리셋을 가져오세요)', !hasPreset],
+        ];
+        const modeSelect = h('select', { 'aria-label': '페르소나 복제 위치', onchange: (e) => { personaMode = e.target.value; } },
+          personaOptions.map(([v, text, dis]) => h('option', { value: v, selected: personaMode === v, disabled: dis }, text)));
+        content.append(h('label', { class: 'field' },
+          h('span', {}, '페르소나 복제 위치 (원고로 복제 시)'),
+          modeSelect));
+        if (!hasPreset) content.append(h('p', { class: 'muted' }, '프리셋 환경으로 복제하려면 먼저 프리셋 탭에서 프리셋 파일을 가져와야 합니다.'));
+        if (sources.personaActiveOnly || (this.hostInfo?.flavor === 'HaejeokRisuai' && sources.personas.length === 1)) {
+          content.append(h('p', { class: 'muted' }, '현재 호스트는 활성 페르소나 1개만 조회를 제공합니다.'));
+        }
+        if (!filtered.length) {
+          if (!sources.errors.personas) content.append(h('div', { class: 'empty' }, sources.personas.length ? '검색어와 일치하는 페르소나가 없습니다.' : '등록된 페르소나 카드가 없습니다.'));
+          return;
+        }
+        content.append(h('div', { class: 'db-ref-pane', 'aria-label': '페르소나 목록' },
+          h('div', { class: 'row between' },
+            h('strong', {}, `페르소나 카드 · ${filtered.length}개`),
+            h('div', { class: 'row' },
+              this.b('전체 선택', () => { filtered.forEach((p) => personaSel.add(p.index)); updateFooter(); renderContent(); }, 'small'),
+              this.b('선택 해제', () => { filtered.forEach((p) => personaSel.delete(p.index)); updateFooter(); renderContent(); }, 'small'))),
+          ...filtered.map((p) => {
+            const isSelected = p.index === sources.selectedPersona;
+            const cb = this.check(isSelected ? `${p.name} (현재 선택)` : p.name, personaSel.has(p.index), (on) => { if (on) personaSel.add(p.index); else personaSel.delete(p.index); updateFooter(); });
+            const preview = [p.personaPrompt || '(프롬프트 없음)', p.note ? `[메모]\n${p.note}` : ''].filter(Boolean).join('\n');
+            return h('div', { class: 'db-ref-item' },
+              cb,
+              h('span', { class: 'muted' }, `${p.personaPrompt.length.toLocaleString('ko-KR')}자${p.note ? ' · 메모 있음' : ''}`),
+              h('details', {},
+                h('summary', {}, '내용 미리보기'),
+                h('pre', { class: 'diff', style: 'max-height:130px;overflow:auto;white-space:pre-wrap' }, preview)));
+          })));
+      };
+
+      const renderContent = () => {
+        content.replaceChildren();
+        if (tab === 'modules') renderLoreTab('modules');
+        else if (tab === 'characters') renderLoreTab('characters');
+        else renderPersonaTab();
+      };
+
+      body.append(
+        h('p', { class: 'muted' }, '호스트 DB를 읽기 전용으로 조회합니다. ‘참조에 추가’는 원고를 수정하지 않고 LLM 참고자료에만 올리며, ‘원고로 복제’는 한 단계 되돌리기를 지원합니다.'),
+        tabBar,
+        this.field('이름 · 키워드 검색', query, (v) => { query = v; renderContent(); }, { tag: 'input', placeholder: '모듈·캐릭터·페르소나·키워드 검색' }),
+        content,
+        h('div', { class: 'row between', style: 'padding-top:6px;border-top:1px solid var(--line)' },
+          countEl,
+          h('div', { class: 'row' }, addRefBtn, cloneBtn)));
+      renderTabs();
+      renderContent();
+      updateFooter();
+    }, [{ label: '닫기', value: null }]);
+
+    if (!action) return;
+    assert(this.s.sessionId === snapSessionId && !this.job, '작업 상태가 바뀌어 반영하지 않았습니다.');
+
+    if (action.type === 'ref') {
+      const res = action.preview;
+      this.s.externalRefs = res.refs;
+      this.s.externalRefSeq = res.nextSeq;
+      this.s.promptRevision++;
+      this.touch(false);
+      this.refreshCandidateCards();
+      this.render();
+      this.toast(`외부 참고자료 +${res.addedCount}개 추가${res.skippedCount ? ` (중복 ${res.skippedCount}개 건너뜀)` : ''}`);
+      return;
+    }
+
+    if (action.type === 'clone') {
+      const beforeDraft = clone(this.s.draft);
+      const prevLore = loreSelection(this.s);
+      const prevBrief = this.s.brief;
+      const prevPreset = clone(this.s.preset);
+      const prevRev = this.s.revision;
+      let nextDraft = clone(this.s.draft);
+      let nextBrief = this.s.brief;
+      let nextPreset = this.s.preset;
+      let addedLoreTotal = 0;
+      let briefChanged = false;
+      let presetChanged = false;
+      let anyChanged = false;
+      const summaries = [];
+
+      for (const mod of sources.modules) {
+        const set = moduleSel.get(mod.id);
+        if (!set?.size) continue;
+        const plan = cloneModuleLorebooks(mod.lorebook, nextDraft, [...set].sort((a, b) => a - b));
+        if (plan.changed) { nextDraft = plan.draft; addedLoreTotal += plan.addedLoreCount; anyChanged = true; }
+        if (plan.summary.length) summaries.push(`${mod.name}: ${plan.summary.join(', ')}`);
+      }
+      for (const ch of sources.characters) {
+        const set = charSel.get(ch.chaId);
+        if (!set?.size) continue;
+        const plan = planDraftPort(ch, nextDraft, { loreIndices: [...set].sort((a, b) => a - b) });
+        if (plan.changed) { nextDraft = plan.draft; addedLoreTotal += plan.addedLoreCount; anyChanged = true; }
+        if (plan.summary.length) summaries.push(`${ch.name}: ${plan.summary.join(', ')}`);
+      }
+      const pickedPersonas = sources.personas.filter((p) => personaSel.has(p.index));
+      if (pickedPersonas.length && personaMode === 'preset') {
+        assert(this.s.preset?.preset, '프리셋을 먼저 가져온 뒤에 프리셋 환경으로 복제할 수 있습니다.');
+      }
+      if (pickedPersonas.length) {
+        const plan = clonePersonasToDraft(pickedPersonas, nextDraft, nextBrief, nextPreset, personaMode);
+        if (plan.changed) {
+          nextDraft = plan.draft;
+          addedLoreTotal += plan.addedLoreCount;
+          if (personaMode === 'brief' && plan.brief !== nextBrief) { nextBrief = plan.brief; briefChanged = true; }
+          if (personaMode === 'preset' && plan.preset) { nextPreset = plan.preset; presetChanged = true; }
+          anyChanged = true;
+        }
+        if (plan.summary.length) summaries.push(...plan.summary);
+      }
+
+      if (!anyChanged) return this.toast('새로 복제할 항목이 없습니다(선택 없음 또는 모두 중복).');
+      this.s.draft = nextDraft;
+      if (briefChanged) this.s.brief = nextBrief;
+      if (presetChanged) { this.s.preset = nextPreset; this.s.promptRevision++; }
+      this.s.loreIncluded = loreSelection({ draft: nextDraft, loreIncluded: [...prevLore, ...Array(addedLoreTotal).fill(true)] });
+      this.touch();
+      this.s.undo = {
+        candidateId: null,
+        sessionId: this.s.sessionId,
+        revision: this.s.revision,
+        draftGen: this.s.draftGen,
+        promptRevision: this.s.promptRevision,
+        restoreRevision: prevRev,
+        before: beforeDraft,
+        loreIncluded: prevLore,
+        ...(briefChanged ? { beforeBrief: prevBrief } : {}),
+        ...(presetChanged ? { beforePreset: prevPreset } : {}),
+        label: 'DB 복제 · ' + summaries.join(', '),
+      };
+      this.render();
+      this.toast('복제 완료: ' + summaries.join(' · '));
+    }
+  }
   async showPrompt(task) {
     const h = this.h.bind(this), draft = this.s.promptDrafts[task] ??= clone(this.prompts[task] ?? defaultPrompt(task));
     await this.dialog(TASKS[task].label + ' · 프롬프트', body => {
@@ -2398,7 +2811,7 @@ export class Workshop {
   }
   async guardReplace() {
     assert(!this.ioBusy, '파일·캐릭터 작업이 진행 중입니다.');
-    if (this.dirty() || this.s.thread.length || this.s.candidates.some(c => !c.status)) return this.confirm('지금 작업을 바꿀까요?', '원고·제작 대화·수정안을 바꿉니다. 남길 내용이 있으면 먼저 임시 저장하세요.');
+    if (this.hasWorkspaceChanges()) return this.confirm('지금 작업을 바꿀까요?', '원고·제작 대화·수정안·외부 참고자료·프리셋 설정을 바꿉니다. 남길 내용이 있으면 먼저 임시 저장하세요.');
     return true;
   }
   async replaceSession(session) {

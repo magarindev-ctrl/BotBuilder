@@ -1755,6 +1755,349 @@ test('v1.3.1 UI responsiveness: sync buttons, partial renders, markdown cache, i
   } finally { x.close(); }
 });
 
+test('v1.3.2 DB library modal references and clones modules, characters, and personas (all 4 modes + undo) without mutating host DB', async () => {
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+    let setDbCalls = 0;
+    const hostModules = [{
+      id: 'mod-world', name: '아르카디아 모듈', namespace: 'arc', description: '세계관',
+      lorebook: [
+        { mode: 'folder', key: '\uf000folder:mf1', comment: '지역', content: '' },
+        { comment: '항구 도시', key: '항구', content: 'MOD_LORE_TEXT', folder: '\uf000folder:mf1', extentions: { risu_case_sensitive: true } },
+      ],
+    }];
+    const hostChars = [
+      { chaId: 'self-id', name: '현재 봇', globalLore: [{ comment: '자기 자신', key: 'self', content: 'SELF' }] },
+      { chaId: 'other-bot', name: '다른 캐릭터', globalLore: [{ comment: '길드 규칙', key: '길드', content: 'CHAR_LORE_TEXT' }] },
+    ];
+    const hostPersonas = [
+      { id: 'p1', name: '세린', personaPrompt: 'PERSONA_SERIN_BODY', note: 'SERIN_NOTE' },
+    ];
+    const origSnapshot = JSON.stringify({ hostModules, hostChars, hostPersonas });
+    x.app.api.getDatabase = async (keys) => {
+      if (keys.includes('modules')) return { modules: hostModules };
+      if (keys.includes('characters')) return { characters: hostChars };
+      if (keys.includes('personas')) return { personas: hostPersonas, selectedPersona: 0 };
+      return {};
+    };
+    x.app.api.setDatabase = async () => { setDbCalls++; };
 
+    const clickCheckbox = (labelSubstr) => {
+      const lbl = [...doc.querySelectorAll('.modal label')].find((el) => el.textContent.includes(labelSubstr));
+      assert.ok(lbl, `checkbox not found: ${labelSubstr}`);
+      const cb = lbl.querySelector('input[type="checkbox"]');
+      cb.checked = !cb.checked;
+      cb.dispatchEvent(new x.dom.window.Event('change'));
+    };
 
+    // 1. Reference all 3 source types in one modal pass.
+    x.app.s.targetId = 'self-id';
+    x.app.render();
+    let pending = x.app.showDbLibraryModal('modules');
+    await wait();
+    assert.ok(doc.querySelector('[data-db-tab="modules"]'));
+    clickCheckbox('항구 도시');
+    doc.querySelector('[data-db-tab="characters"]').click();
+    assert.doesNotMatch(doc.querySelector('.modal').textContent, /현재 봇/);
+    clickCheckbox('길드 규칙');
+    doc.querySelector('[data-db-tab="personas"]').click();
+    assert.match(doc.querySelector('.modal').textContent, /세린 \(현재 선택\)/);
+    clickCheckbox('세린');
+    doc.querySelector('[data-action="db-add-ref"]').click();
+    await pending;
+
+    assert.equal(x.app.s.externalRefs.length, 3);
+    assert.equal(x.app.s.draft.globalLore.length, 0);
+
+    // Check overview card renders & previewRequest contains all 3 active refs.
+    x.app.switchTab('overview');
+    const card = doc.querySelector('.ext-ref-card');
+    assert.ok(card);
+    assert.match(card.textContent, /3\/3개 활성/);
+    const reportAll = x.app.previewRequest('workshop');
+    const allText = reportAll.messages.map((m) => m.content).join('\n');
+    assert.match(allText, /MOD_LORE_TEXT/);
+    assert.match(allText, /CHAR_LORE_TEXT/);
+    assert.match(allText, /PERSONA_SERIN_BODY/);
+
+    // Toggle off module ref -> excluded from previewRequest, badge flips to 제외됨.
+    const firstToggle = card.querySelector('.ext-ref-row input[type="checkbox"]');
+    firstToggle.checked = false;
+    firstToggle.dispatchEvent(new x.dom.window.Event('change'));
+    assert.match(doc.querySelector('.ext-ref-card').textContent, /2\/3개 활성/);
+    assert.match(doc.querySelector('.ext-ref-row .ext-ref-badge').textContent, /제외됨/);
+    const reportFiltered = x.app.previewRequest('workshop');
+    const filteredText = reportFiltered.messages.map((m) => m.content).join('\n');
+    assert.doesNotMatch(filteredText, /MOD_LORE_TEXT/);
+    assert.match(filteredText, /CHAR_LORE_TEXT/);
+    assert.match(filteredText, /PERSONA_SERIN_BODY/);
+
+    // Mention catalog cache invalidates when ext refs change and resolves @외부참고#1 safely.
+    x.app.requestInput.value = '@외부참고';
+    x.app.requestInput.selectionStart = 5;
+    x.app.updateMentionPopup();
+    assert.match(x.app.mentionPopupEl.textContent, /제외됨/);
+    assert.match(x.app.mentionPopupEl.textContent, /봇로어/);
+    assert.match(x.app.mentionPopupEl.textContent, /페르소나/);
+
+    // Quick clone from overview card preserves ancestor folder (N2) + undo.
+    doc.querySelector('.ext-ref-row [data-action="ext-ref-clone"]').click();
+    assert.equal(x.app.s.draft.globalLore.length, 2);
+    assert.equal(x.app.s.draft.globalLore[0].mode, 'folder');
+    assert.equal(x.app.s.draft.globalLore[1].extentions?.risu_case_sensitive, true);
+    assert.equal(x.app.s.draft.globalLore[1].folder, x.app.s.draft.globalLore[0].key);
+    assert.equal(x.app.undoAvailable(), true);
+    x.app.undoApplied();
+    assert.equal(x.app.s.draft.globalLore.length, 0);
+
+    // Remove one ref, then clear all.
+    doc.querySelector('.ext-ref-row [data-action="ext-ref-remove"]').click();
+    assert.equal(x.app.s.externalRefs.length, 2);
+    doc.querySelector('[data-action="ext-ref-clear"]').click();
+    assert.equal(x.app.s.externalRefs.length, 0);
+
+    // 2. Clone module lorebook (with nested ancestor folder), character lorebook, and persona across all 4 modes.
+    const cloneWithPersonaMode = async (mode, includeLore = false) => {
+      const p = x.app.showDbLibraryModal(includeLore ? 'modules' : 'personas');
+      await wait();
+      if (includeLore) {
+        clickCheckbox('항구 도시');
+        doc.querySelector('[data-db-tab="characters"]').click();
+        clickCheckbox('길드 규칙');
+        doc.querySelector('[data-db-tab="personas"]').click();
+      }
+      const sel = doc.querySelector('[aria-label="페르소나 복제 위치"]');
+      sel.value = mode;
+      sel.dispatchEvent(new x.dom.window.Event('change'));
+      clickCheckbox('세린');
+      doc.querySelector('[data-action="db-clone-to-draft"]').click();
+      await p;
+    };
+
+    await cloneWithPersonaMode('lorebook', true);
+    // folder + module entry + char entry + persona entry = 4
+    assert.equal(x.app.s.draft.globalLore.length, 4);
+    assert.equal(x.app.undoAvailable(), true);
+    x.app.undoApplied();
+    assert.equal(x.app.s.draft.globalLore.length, 0);
+
+    await cloneWithPersonaMode('desc', false);
+    assert.match(x.app.s.draft.desc, /PERSONA_SERIN_BODY/);
+    x.app.undoApplied();
+    assert.equal(x.app.s.draft.desc, '');
+
+    await cloneWithPersonaMode('brief', false);
+    assert.match(x.app.s.brief, /PERSONA_SERIN_BODY/);
+    x.app.undoApplied();
+    assert.equal(x.app.s.brief, '');
+
+    // M4: without an imported preset, the 'preset' destination option is disabled.
+    const pNoPreset = x.app.showDbLibraryModal('personas');
+    await wait();
+    assert.equal(doc.querySelector('[aria-label="페르소나 복제 위치"] option[value="preset"]').disabled, true);
+    doc.querySelector('.modal .modalfoot button').click();
+    await pNoPreset;
+
+    // Preset context tab button defaults to 'preset' persona mode once a preset is loaded.
+    x.app.s.preset.preset = samplePreset();
+    x.app.switchTab('preset');
+    const pPreset = x.app.showDbLibraryModal('personas');
+    await wait();
+    assert.equal(doc.querySelector('[aria-label="페르소나 복제 위치"]').value, 'preset');
+    clickCheckbox('세린');
+    doc.querySelector('[data-action="db-clone-to-draft"]').click();
+    await pPreset;
+    assert.equal(x.app.s.preset.environment.userName, '세린');
+    assert.match(x.app.s.preset.environment.persona, /PERSONA_SERIN_BODY/);
+    x.app.undoApplied();
+    assert.equal(x.app.s.preset.environment.userName, '사용자');
+    assert.equal(x.app.s.preset.environment.persona, '');
+
+    // 3. Partial denial still allows remaining tabs to work.
+    x.app.api.getDatabase = async (keys) => {
+      if (keys.includes('modules')) throw new Error('권한 거부');
+      if (keys.includes('characters')) return { characters: hostChars };
+      if (keys.includes('personas')) return { personas: hostPersonas, selectedPersona: 0 };
+      return {};
+    };
+    const pPartial = x.app.showDbLibraryModal('modules');
+    await wait();
+    assert.match(doc.querySelector('.modal').textContent, /권한 거부/);
+    doc.querySelector('[data-db-tab="characters"]').click();
+    clickCheckbox('길드 규칙');
+    doc.querySelector('[data-action="db-add-ref"]').click();
+    await pPartial;
+    assert.equal(x.app.s.externalRefs.length, 1);
+
+    // Host DB remains completely untouched & read-only.
+    assert.equal(setDbCalls, 0);
+    assert.equal(JSON.stringify({ hostModules, hostChars, hostPersonas }), origSnapshot);
+  } finally { x.close(); }
+});
+
+test('v1.3.2 Astra audit UI regressions: M1 undo invalidation, M2 disabled autocomplete leak, M3 stable refNum, M5 guardReplace, N2 quick clone folders, N4 source search, N5 limit keeps selection', async () => {
+  const x = await make();
+  try {
+    const { blankCharacter, sessionFromCharacter } = await import('../src/core.js');
+    const doc = x.dom.window.document;
+    const src = {
+      modules: [{
+        id: 'mod-m', name: 'Maritime Atlas', namespace: 'maritime',
+        lorebook: [
+          { key: '\uf000folder:seas', mode: 'folder', comment: 'Coasts', content: '' },
+          { key: 'secret-port', comment: '', content: 'Dock rules', folder: '\uf000folder:seas' },
+        ],
+      }],
+      characters: [],
+      personas: [
+        { id: 'p1', name: 'Atlas', personaPrompt: 'body1', note: '' },
+        { id: 'p2', name: 'Merchant', personaPrompt: 'body2', note: '' },
+        { id: 'p3', name: 'Knight', personaPrompt: 'body3', note: '' },
+      ],
+      selectedPersona: 0,
+    };
+    x.app.api.getDatabase = async (keys) => Object.fromEntries(keys.map((k) => [k, src[k]]));
+    const pick = async (tab, act, mode) => {
+      const p = x.app.showDbLibraryModal(tab);
+      await wait();
+      if (mode) {
+        const sel = doc.querySelector('[aria-label="페르소나 복제 위치"]');
+        sel.value = mode;
+        sel.dispatchEvent(new x.dom.window.Event('change'));
+      }
+      doc.querySelector('.db-ref-item input').click();
+      doc.querySelector(`[data-action="db-${act}"]`).click();
+      await p;
+    };
+
+    // M1: preset edit after persona clone invalidates undo; lore exclusion after lore clone invalidates undo.
+    x.app.s.preset.preset = samplePreset();
+    x.app.s.preset.pane = 'context';
+    x.app.s.preset.environment.authorNote = 'original';
+    x.app.switchTab('preset');
+    await pick('personas', 'clone-to-draft', 'preset');
+    assert.equal(x.app.undoAvailable(), true);
+    const noteEl = doc.querySelector('[aria-label="작가 노트 블록 입력"]');
+    noteEl.value = 'Edited after clone';
+    noteEl.dispatchEvent(new x.dom.window.Event('input'));
+    assert.equal(x.app.undoAvailable(), false, 'subsequent preset edit must invalidate clone undo');
+
+    x.app.switchTab('overview');
+    x.app.s.draft.globalLore = [{ key: 'a', content: 'ORIG', comment: 'A' }];
+    x.app.s.loreIncluded = [true];
+    await pick('modules', 'clone-to-draft');
+    x.app.switchTab('lorebook');
+    button(x.dom, '전체 제외').click();
+    assert.equal(x.app.undoAvailable(), false, 'lore exclusion toggle must invalidate clone undo');
+
+    // M2: disabled external ref with empty comment & keyword never leaks keyword into autocomplete, preview, or sent message.
+    await x.app.replaceSession(newSession());
+    await pick('modules', 'add-ref');
+    x.app.switchTab('overview');
+    doc.querySelector('.ext-ref-row input').click();
+    x.app.requestInput.value = '@외부참고';
+    x.app.requestInput.setSelectionRange(5, 5);
+    x.app.updateMentionPopup();
+    assert.equal(x.app.mentionState.items[0].insert, '@외부참고#1');
+    assert.doesNotMatch(JSON.stringify(x.app.mentionState.items[0]), /secret-port/);
+    x.app.selectMention(0);
+    x.app.s.preset.preset = samplePreset();
+    for (const mode of ['direct', 'preset']) {
+      x.app.s.preset.mode = mode;
+      const joined = x.app.previewRequest().messages.map((m) => m.content).join('\n');
+      assert.doesNotMatch(joined, /secret-port|Dock rules/);
+    }
+    x.app.s.preset.mode = 'direct';
+    await x.app.sendRequest();
+    assert.doesNotMatch(x.calls.at(-1).messages.map((m) => m.content).join('\n'), /secret-port/);
+    assert.doesNotMatch(x.app.s.thread[0].content, /secret-port/);
+
+    // M3: removing #1 keeps #2 pointing to Merchant, never Knight, and reports deleted #1.
+    await x.app.replaceSession(newSession());
+    const pMulti = x.app.showDbLibraryModal('personas');
+    await wait();
+    doc.querySelectorAll('.db-ref-item input').forEach((el) => el.click());
+    doc.querySelector('[data-action="db-add-ref"]').click();
+    await pMulti;
+    x.app.s.requests.workshop = '@외부참고#2(Merchant)';
+    x.app.render();
+    doc.querySelector('[data-action="ext-ref-remove"]').click();
+    const afterDel1 = x.app.requestWithScope('workshop');
+    assert.match(afterDel1.text, /Merchant/);
+    assert.doesNotMatch(afterDel1.text, /Knight/);
+    x.app.s.requests.workshop = '@외부참고#1(Atlas)';
+    assert.match(x.app.requestWithScope('workshop').text, /삭제된 외부 참고자료/);
+
+    // M5: existing host character with refs-only, brief-only, or preset-only triggers guardReplace confirm.
+    const hostChar = { ...blankCharacter(), chaId: 'existing-m5' };
+    for (const kind of ['ref', 'brief', 'preset']) {
+      const s = sessionFromCharacter(hostChar);
+      await x.app.replaceSession(s);
+      x.app.s.preset.preset = samplePreset();
+      x.app.savedPreset = structuredClone(x.app.s.preset);
+      let asked = 0;
+      x.app.confirm = async () => { asked++; return false; };
+      await pick('personas', kind === 'ref' ? 'add-ref' : 'clone-to-draft', kind === 'ref' ? undefined : kind);
+      assert.equal(x.app.dirty(), false, `${kind}: host character FIELDS unchanged`);
+      const beforeId = x.app.s.sessionId;
+      assert.equal(await x.app.guardReplace(), false, `${kind}: guardReplace must prompt`);
+      assert.equal(asked, 1, `${kind}: confirm shown`);
+      assert.equal(x.app.s.sessionId, beforeId, `${kind}: session retained on cancel`);
+    }
+
+    // N2: quick clone from overview preserves nested folder & empty comment; subsequent library clone skips duplicate with zero empty folders.
+    await x.app.replaceSession(newSession());
+    await pick('modules', 'add-ref');
+    x.app.switchTab('overview');
+    doc.querySelector('[data-action="ext-ref-clone"]').click();
+    assert.equal(x.app.s.draft.globalLore.length, 2);
+    assert.equal(x.app.s.draft.globalLore[0].mode, 'folder');
+    assert.equal(x.app.s.draft.globalLore[1].comment, '');
+    assert.equal(x.app.s.draft.globalLore[1].folder, x.app.s.draft.globalLore[0].key);
+    await pick('modules', 'clone-to-draft');
+    assert.equal(x.app.s.draft.globalLore.length, 2);
+
+    // N4: searching by source name still lists its lore entries.
+    const pSearch = x.app.showDbLibraryModal('modules');
+    await wait();
+    const searchInput = doc.querySelector('[aria-label="이름 · 키워드 검색"]');
+    searchInput.value = 'Maritime';
+    searchInput.dispatchEvent(new x.dom.window.Event('input'));
+    assert.ok(doc.querySelector('.db-ref-item'));
+    doc.querySelector('.modal .modalfoot button').click();
+    await pSearch;
+
+    // N5: exceeding 100-ref limit displays error toast while keeping modal open and selections intact.
+    src.modules[0].lorebook = Array.from({ length: 101 }, (_, i) => ({ comment: `Loc ${i}`, key: `k${i}`, content: `c${i}` }));
+    const pLimit = x.app.showDbLibraryModal('modules');
+    await wait();
+    [...doc.querySelectorAll('.modal button')].find((b) => b.textContent === '전체 선택').click();
+    doc.querySelector('[data-action="db-add-ref"]').click();
+    assert.ok(x.app.activeModal, 'modal stays open when ref limit is exceeded');
+    assert.equal(doc.querySelectorAll('.db-ref-item input:checked').length, 101);
+    assert.match(x.app.toastEl.textContent, /100/);
+    doc.querySelector('.modal .modalfoot button').click();
+    await pLimit;
+
+    // N6: Haejeok active-only notice displays even when selectedPersona is 0 (singleton array), absent on RisuAI.
+    const { detectHost } = await import('../src/host.js');
+    src.personas = [{ id: 'p-only', name: 'Rose', personaPrompt: 'Solo', note: '' }];
+    src.selectedPersona = 0;
+    x.app.hostInfo = await detectHost({ getRuntimeInfo: async () => ({ app: { id: 'haejeok' } }) }, doc);
+    const pHaejeok = x.app.showDbLibraryModal('personas');
+    await wait();
+    assert.match(doc.querySelector('.modal').textContent, /활성 페르소나 1개/);
+    assert.match(doc.querySelector('.modal').textContent, /현재 선택/);
+    doc.querySelector('.modal .modalfoot button').click();
+    await pHaejeok;
+
+    x.app.hostInfo = await detectHost({ getRuntimeInfo: async () => ({ app: { id: 'risuai' } }) }, doc);
+    const pRisu = x.app.showDbLibraryModal('personas');
+    await wait();
+    assert.doesNotMatch(doc.querySelector('.modal').textContent, /활성 페르소나 1개/);
+    doc.querySelector('.modal .modalfoot button').click();
+    await pRisu;
+  } finally { x.close(); }
+});
 

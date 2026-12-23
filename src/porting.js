@@ -79,7 +79,10 @@ export function planDraftPort(sourceChar, targetDraft, options = {}) {
     }
     const remap = new Map();
     const validSelected = loreIndices.filter((i) => srcLore[i]);
+    const selectedSet = new Set(validSelected);
     const walkOrder = collectAncestorFolders(srcLore, validSelected);
+    const autoAddedFolders = [];
+    const addedItems = [];
 
     for (const idx of walkOrder) {
       const original = srcLore[idx];
@@ -104,6 +107,8 @@ export function planDraftPort(sourceChar, targetDraft, options = {}) {
           item.key = newKey;
         }
         dstLore.push(item);
+        addedItems.push(item);
+        if (!selectedSet.has(idx)) autoAddedFolders.push(item);
         if (item.key) {
           existingFolderByKey.set(item.key, item);
           existingFolderKeyBySig.set(sig, item.key);
@@ -115,8 +120,22 @@ export function planDraftPort(sourceChar, targetDraft, options = {}) {
         const sig = loreSignature(item);
         if (existingSigs.has(sig)) { skippedLoreCount++; continue; }
         dstLore.push(item);
+        addedItems.push(item);
         existingSigs.add(sig);
         addedLoreCount++;
+      }
+    }
+    // Prune auto-added ancestor folders left empty because all selected descendants were skipped as duplicates.
+    for (let i = autoAddedFolders.length - 1; i >= 0; i--) {
+      const folder = autoAddedFolders[i];
+      if (!folder.key) continue;
+      const hasChild = addedItems.some((entry) => entry !== folder && entry.folder === folder.key);
+      if (!hasChild) {
+        const dstIdx = dstLore.indexOf(folder);
+        if (dstIdx >= 0) dstLore.splice(dstIdx, 1);
+        const addIdx = addedItems.indexOf(folder);
+        if (addIdx >= 0) addedItems.splice(addIdx, 1);
+        addedLoreCount--;
       }
     }
     if (addedLoreCount || skippedLoreCount) {
@@ -275,4 +294,14 @@ export function planModuleMerge(moduleChar, targetDraft) {
     needsLowLevelWarning: Boolean(targetDraft?.lowLevelAccess && addedTriggerCount > 0),
     skippedNotes,
   };
+}
+
+/**
+ * Clones module lorebook entries into targetDraft via planDraftPort (preserving nested ancestor
+ * folders, remapping folder-key collisions, and skipping behavior-identical duplicates).
+ */
+export function cloneModuleLorebooks(moduleLore, targetDraft, selectedIndices = null) {
+  const srcLore = Array.isArray(moduleLore) ? moduleLore : [];
+  const indices = Array.isArray(selectedIndices) ? selectedIndices : srcLore.map((_, i) => i);
+  return planDraftPort({ globalLore: srcLore }, targetDraft, { loreIndices: indices });
 }

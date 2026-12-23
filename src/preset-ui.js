@@ -70,7 +70,7 @@ export function renderPresetEditor(app,host) {
   } else if(state.pane==='modules')renderModules(app,host);
   else if(state.pane==='context') {
     const env=state.environment;
-    host.append(app.field('사용자 이름',env.userName,v=>{env.userName=v;change();},{tag:'input'}),app.field('페르소나 블록 입력',env.persona,v=>{env.persona=v;change();}),app.field('작가 노트 블록 입력',env.authorNote,v=>{env.authorNote=v;change();}),app.field('메모리 블록 입력 · 본체 메모리와 별도',env.memory,v=>{env.memory=v;change();}),h('p',{class:'muted'},'캐릭터 설명·로어북은 공방 현재안을 사용합니다. 로어북 블록에는 전체 항목을 넣으며 본체의 활성화 조건·메모리 검색은 실행하지 않습니다.'));
+    host.append(app.field('사용자 이름',env.userName,v=>{env.userName=v;change();},{tag:'input'}),app.field('페르소나 블록 입력',env.persona,v=>{env.persona=v;change();}),h('div',{class:'row'},app.b('DB 페르소나 불러오기',()=>app.showDbLibraryModal('personas'),'small',{'data-action':'preset-load-persona'})),app.field('작가 노트 블록 입력',env.authorNote,v=>{env.authorNote=v;change();}),app.field('메모리 블록 입력 · 본체 메모리와 별도',env.memory,v=>{env.memory=v;change();}),h('p',{class:'muted'},'캐릭터 설명·로어북은 공방 현재안을 사용합니다. 로어북 블록에는 전체 항목을 넣으며 본체의 활성화 조건·메모리 검색은 실행하지 않습니다.'));
     let globals=JSON.stringify(env.globals,null,2);
     host.append(app.field('추가 전역 변수 JSON · 문자열 값',globals,v=>globals=v,{class:'code'}),app.b('추가 변수 적용',()=>{const values=JSON.parse(globals);validatePresetState({...state,environment:{...env,globals:values}});env.globals=values;change();app.toast('추가 변수를 적용했습니다.');},'small'));
     if(moduleReferences(p).length)host.append(h('p',{class:'muted'},'모듈 참조: '+moduleReferences(p).join(', ')+' · 설치 모듈 선택에서 일치하는 ID·namespace를 선택하세요.'),app.check('모듈 연동 전체 제외',state.excluded.modules,v=>{state.excluded.modules=v;change();}),h('p',{class:'muted'},'전체 제외를 선택하면 선택한 모듈의 로어북·토글도 요청에 적용하지 않습니다.'));

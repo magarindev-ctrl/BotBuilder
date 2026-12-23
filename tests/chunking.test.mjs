@@ -192,3 +192,28 @@ test('Astra M6: chunkMax and consecutive empty plan guard stop repeated plan-onl
     assert.match(x.app.s.thread.at(-1).content, /최대 구간 수\(2\)에 도달|진행 없는 plan 전용 응답/);
   } finally { x.close(); }
 });
+
+test('Astra N1: focused continuation retry preserves focus summary for externalRefs in direct and preset modes', async () => {
+  const { makePersonaRef } = await import('../src/db-refs.js');
+  const { samplePreset } = await import('./preset-fixture.mjs');
+  for (const mode of ['direct', 'preset']) {
+    const x = await make([
+      () => envelope({ text: 'section one' }, [{ title: 'section two', instruction: 'continue' }]),
+      () => envelope({ text: 'section two'.repeat(80) }).slice(0, 120),
+      () => envelope({ text: 'section two' }),
+    ]);
+    try {
+      x.app.s.preset.mode = mode;
+      x.app.s.preset.preset = samplePreset();
+      x.app.s.externalRefs = [makePersonaRef({ name: 'test', personaPrompt: 'FULL_BODY_MARKER', note: 'FULL_MEMO_MARKER' }, 0)];
+      await x.app.sendRequest();
+      assert.equal(x.calls.length, 3);
+      assert.equal(userText(x.calls[0]).includes('FULL_BODY_MARKER'), true, `${mode} initial includes full body`);
+      assert.equal(userText(x.calls[1]).includes('FULL_BODY_MARKER'), false, `${mode} continuation uses focus summary`);
+      assert.equal(userText(x.calls[1]).includes('FULL_MEMO_MARKER'), false, `${mode} continuation omits memo`);
+      assert.equal(userText(x.calls[2]).includes('FULL_BODY_MARKER'), false, `${mode} retry must keep focus summary`);
+      assert.equal(userText(x.calls[2]).includes('FULL_MEMO_MARKER'), false, `${mode} retry must omit memo`);
+      assert.equal(userText(x.calls[2]).includes('noteChars'), true, `${mode} retry keeps slim noteChars`);
+    } finally { x.close(); }
+  }
+});

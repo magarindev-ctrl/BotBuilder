@@ -3,8 +3,9 @@ import { isTextEdit, resolveTextValue, textEditPreview, reviewTextValue } from '
 import { selectConversationHistory, normalizeCompaction } from './compaction.js';
 import { validateRequestFiles } from './attachments.js';
 import { ensureDbWritePermission, saveNewCharacterToHost } from './host.js';
+import { validateExternalRefs, buildExternalRefsPayload } from './db-refs.js';
 
-export const VERSION = '1.3.1';
+export const VERSION = '1.3.2';
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 export const PREFIX = 'risu-character-editor:v1:';
 export const OPTIONAL_FIELDS = ['nickname', 'additionalText', 'backgroundHTML', 'depth_prompt', 'customModuleToggle', 'translatorNote', 'loreSettings', 'bias', 'viewScreen'];
@@ -149,7 +150,7 @@ export function blankCharacter() {
   return { type: "character", chaId: uid(), name: "이름 없는 이야기", desc: "", firstMessage: "", notes: "", chats: [{ id: uid(), name: "Chat 1", message: [], note: "", localLore: [] }], chatFolders: [], chatPage: 0, viewScreen: "none", bias: [], emotionImages: [], globalLore: [], loreSettings: { scanDepth: 5, tokenBudget: 99999, recursiveScanning: false, fullWordMatching: false }, sdData: [], utilityBot: false, customscript: [], triggerscript: [], exampleMessage: "", creatorNotes: "", systemPrompt: "", postHistoryInstructions: "", alternateGreetings: [], tags: [], creator: "", characterVersion: "1.0", personality: "", scenario: "", firstMsgIndex: -1, additionalText: "", defaultVariables: "", additionalAssets: [] };
 }
 export function newSession() {
-  return { schemaVersion: 1, sessionId: uid(), targetId: null, revision: 0, promptRevision: 0, base: null, draft: blankCharacter(), source: null, thread: [], brief: "", kind: "character", requests: {}, selected: {}, loreIncluded: [], candidates: [], regexInput: "", tab: "overview", promptDrafts: {}, cardMeta: null };
+  return { schemaVersion: 1, sessionId: uid(), targetId: null, revision: 0, promptRevision: 0, base: null, draft: blankCharacter(), source: null, thread: [], brief: "", kind: "character", requests: {}, selected: {}, loreIncluded: [], candidates: [], regexInput: "", tab: "overview", promptDrafts: {}, cardMeta: null, externalRefs: [], externalRefSeq: 1 };
 }
 export function sessionFromCharacter(raw) {
   assert(raw && raw.chaId && (!raw.type || raw.type === "character"), "일반 캐릭터만 불러올 수 있습니다.");
@@ -195,6 +196,9 @@ export function restoreSnapshot(value) {
     if (message.files) validateRequestFiles(message.files);
   }
   if (s.compaction !== undefined && s.compaction !== null) s.compaction = normalizeCompaction(s.compaction, s.thread.length);
+  s.externalRefs = validateExternalRefs(s.externalRefs);
+  const maxExtNum = s.externalRefs.reduce((m, r, i) => Math.max(m, Number.isInteger(r.refNum) ? r.refNum : i + 1), 0);
+  s.externalRefSeq = Number.isInteger(s.externalRefSeq) && s.externalRefSeq > maxExtNum ? s.externalRefSeq : maxExtNum + 1;
   if (s.deletedTailStash !== undefined) {
     assert(Array.isArray(s.deletedTailStash), "저장본 삭제 복구 기록 형식이 올바르지 않습니다.");
     for (const item of s.deletedTailStash) {
@@ -491,6 +495,8 @@ export function composeMessages(session, task, request, prompt, options = {}) {
   const pendingProposalNote = "미적용 제안이다. 현재 원고와 구분하고, 새 수정안의 참조는 현재 원고 기준으로 작성하라.";
   const totalLore = (session.draft.globalLore ?? []).filter((entry) => !isLoreFolder(entry)).length;
   reference.lorebookSelection = { included: context.lorebook.length, total: totalLore, ...(context.lorebook.length < totalLore || task === 'lorebook' || task === 'workshop' ? { note: "현재 원고의 로어북은 체크한 항목만 제공했다. ref는 원본 인덱스이며 빠진 번호를 재정렬하거나 누락 항목을 추측해 수정·삭제하지 마라. 이전 대화에 남아 있는 자료는 현재 포함 상태를 의미하지 않는다." } : {}) };
+  const externalReferences = buildExternalRefsPayload(session.externalRefs, { summaryOnly: Boolean(focus) });
+  if (externalReferences) reference.externalReferences = externalReferences;
   // The changing parts move to their own slots when the template has them; an older custom template keeps them inside the reference.
   if (prompt.user.includes("<<CONVERSATION>>")) { values.CONVERSATION = JSON.stringify(reference.conversation); delete reference.conversation; }
   if (prompt.user.includes("<<PENDING_PROPOSALS>>")) values.PENDING_PROPOSALS = JSON.stringify({ note: pendingProposalNote, proposals: pendingProposals });

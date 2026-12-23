@@ -596,6 +596,44 @@ details[open] > summary { margin-bottom: 8px; }
 .preexport-list li.blocker { color: var(--err-ink); font-weight: 600; }
 .emotion-row { display: grid; grid-template-columns: minmax(110px, .8fr) minmax(0, 1.4fr) auto; gap: 6px; align-items: center; }
 
+/* Host DB Reference & Clone Library */
+.db-ref-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.db-ref-tab {
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  border-radius: 8px; padding: 6px 11px; min-height: 34px; font-size: 12.5px; font-weight: 600;
+}
+.db-ref-tab:hover { border-color: var(--accent); color: var(--accent); }
+.db-ref-tab.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+.db-ref-grid { display: grid; grid-template-columns: minmax(170px, .9fr) minmax(0, 1.5fr); gap: 10px; min-height: 220px; }
+.db-ref-pane {
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  padding: 8px; display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; min-width: 0;
+}
+.db-ref-item {
+  border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
+  padding: 7px 9px; display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+}
+.db-ref-item > details > summary { cursor: pointer; font-size: 11px; color: var(--muted); }
+.ext-ref-card {
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface);
+  display: flex; flex-direction: column; gap: 8px; font-size: 12px; contain: layout style;
+}
+.ext-ref-row {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--paper);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ext-ref-row.disabled { opacity: .68; }
+.ext-ref-row > details > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
+.ext-ref-badge {
+  display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600;
+  padding: 1px 7px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); flex-shrink: 0;
+}
+.ext-ref-badge.excluded { background: var(--warn-bg); color: var(--warn-ink); }
+@media (max-width: 840px) {
+  .db-ref-grid { grid-template-columns: minmax(0, 1fr); }
+  .db-ref-pane { max-height: 220px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation-duration: 2s; }
   * { scroll-behavior: auto !important; transition: none !important; }

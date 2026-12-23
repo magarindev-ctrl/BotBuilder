@@ -2,6 +2,17 @@
 
 버전은 플러그인 헤더(`//@version`)와 같습니다. 리스의 플러그인 업데이트 알림은 이 버전이 올라갈 때만 표시됩니다. 자세한 검증 수치와 미검증 항목은 각 항목과 [docs/verification.md](docs/verification.md)를 보세요.
 
+## 1.3.2 · 2026-12-24
+
+호스트 데이터베이스(DB)의 설치 모듈 로어북, 다른 캐릭터 카드의 로어북, 페르소나 카드를 **읽기 전용으로 참조**하거나 **현재 원고로 복제**할 수 있는 DB 참조·복제 라이브러리를 추가했습니다.
+
+- **호스트 DB 읽기 전용 조회 및 참고자료 모델 (`src/db-refs.js`, `src/core.js`).** `readDbSources`가 `modules`, `characters`(그룹·휴지통·`§temp`·`§playground`·현재 편집 중 캐릭터 제외), `personas`/`selectedPersona`를 독립 `try/catch`로 읽어 일부 권한이 거부돼도 나머지 탭을 사용할 수 있습니다. `validateExternalRefs`·`addExternalRefs`로 위험 키 차단, 화이트리스트 정규화, 중복 제거, 개수·용량 상한을 적용하며 `snapshot`/`restoreSnapshot` 왕복을 지원합니다. `externalRefs`는 `FIELDS` 및 `INTEROP_DRAFT_FIELDS`에서 제외돼 호스트 캐릭터 저장이나 DA Interop으로 섞이지 않으며, `composeMessages`/`assemblePreset`의 `REFERENCE_CONTEXT.externalReferences`(직접 모드 캐시 프리픽스 내부, 분할 구간 `focus` 시 길이 요약)로 활성 항목만 읽기 전용 전달합니다.
+- **복제 헬퍼 (`src/porting.js`, `src/db-refs.js`).** `cloneModuleLorebooks`가 `planDraftPort`를 재사용해 모듈 로어북의 중첩 상위 폴더 보존, 폴더 키 충돌 리매핑, 동작 기반 중복 건너뛰기를 지원합니다. `clonePersonasToDraft`는 페르소나 카드를 4가지 위치(`lorebook` 로어북 항목, `desc` 캐릭터 설명, `brief` 제작 노트, `preset` 프리셋 `userName`/`persona`)로 중복 제거·불변 복제합니다.
+- **`@외부참고#N` 멘션 연동 (`src/mentions.js`).** 카탈로그에 `모듈로어`/`봇로어`/`페르소나`/`제외됨` 배지로 등록하고, 비활성(`enabled: false`) 항목은 본문·키워드·메모가 힌트와 프롬프트로 유출되지 않도록 원본 1-based 인덱스를 유지합니다.
+- **DB 참조·복제 라이브러리 UI (`src/ui.js`, `src/preset-ui.js`, `src/style.js`).** 상단 도구 줄(`DB 참조·복제`), 로어북 탭(`DB 로어북 참조·복제`), 제작 노트 탭의 **외부 DB 참고자료** 관리 카드(활성 토글, 평문 미리보기, 개별 원고로 복제·되돌리기, 제거, 전체 해제), 프리셋 참고자료 탭(`DB 페르소나 불러오기`, 기본 위치 `preset`)을 추가했습니다. 선택 항목 원고 복제는 1단계 되돌리기(`draft`·`brief`·`preset` 복구)를 지원하며 호스트 DB를 절대 수정하지 않습니다.
+- **독립 구현 감사(M1–M5, N1–N6) 보강 반영.** ① 복제 되돌리기(`undo`)에 `promptRevision` 추적·단조 증가를 적용해 이후 프리셋/로어 포함 변경 시 되돌리기를 무효화(M1), ② 외부 참고 `@외부참고#N` 자동완성은 괄호 없는 순수 번호만 삽입하고 비활성/삭제 항목의 괄호 라벨을 카탈로그·전송·재송신 경로에서 제거해 키워드 유출 차단(M2), ③ 세션 단조 번호(`externalRefSeq`/`refNum`)로 삭제 후 기존 멘션 오지목 방지 및 삭제 안내 표시(M3), ④ 미로드 프리셋 상태에서 `preset` 복제 옵션 비활성화·가드(M4), ⑤ `guardReplace()`에 `brief`/`externalRefs`/`presetDirty()` 포함(호스트 캐릭터 `dirty()`는 `FIELDS` 한정 유지)(M5), ⑥ 분할 구간·결손 보충 재시도 시 `focus` 전달(N1), ⑦ 개요 카드 빠른 복제의 `ancestors`/`rawComment` 보존(LLM 페이로드 제외) 및 빈 자동 추가 폴더 정리(N2), ⑧ `externalRefSignature`에 발동 설정·활성 상태 포함(N3), ⑨ 소스 이름 검색 시 하위 항목 표시(N4), ⑩ 100개 상한 사전 검증 및 모달 선택 유지·잔여 슬롯 표시(N5), ⑪ Haejeok 단일 활성 페르소나 응답 정규화 및 안내(N6)를 반영했습니다.
+- 자동 검증 **307개**(27개 테스트 파일, 신규 `tests/db-refs.test.mjs` 및 멘션·분할·UI 감사 회귀 포함) 통과(실패 0). 브라우저 검증(`tools/verify-browser.mjs`)은 현재 환경에 Chromium/Chrome 실행 파일이 없어 미실행이며, 실제 6개 포크·LLM·Dusk Atelier 런타임 왕복은 미검증입니다.
+
 ## 1.3.1 · 2026-12-24
 
 원고나 대화가 커졌을 때의 체감 UI 반응속도 병목 4곳을 최적화했습니다.

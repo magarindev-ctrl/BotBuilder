@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // `@` manuscript target autocomplete & exact BotBuilder ref-hint resolver.
 // Respects lorebook inclusion selection so excluded entries are labeled without leaking content.
+import { externalRefNum } from './db-refs.js';
 
 const FIXED_TARGETS = [
   { insert: '@설명', field: 'desc', badge: '필드', subtitle: '캐릭터 설명 (desc)', search: '설명 desc description' },
@@ -119,6 +120,36 @@ export function buildMentionCatalog(session) {
     });
   });
 
+  (Array.isArray(session?.externalRefs) ? session.externalRefs : []).forEach((r, i) => {
+    if (!r || typeof r !== 'object') return;
+    const num = externalRefNum(r, i);
+    const disabled = r.enabled === false;
+    const insert = `@외부참고#${num}`;
+    if (disabled) {
+      items.push({
+        insert,
+        title: `외부참고 #${num} (제외됨)`,
+        badge: '제외됨',
+        subtitle: '현재 요청에서 제외됨 (본문 미전달)',
+        search: `${insert} 외부참고 external 제외됨`.toLowerCase(),
+        ref: `ext${num}`,
+        excluded: true,
+      });
+      return;
+    }
+    const kindBadge = r.kind === 'moduleLore' ? '모듈로어' : r.kind === 'characterLore' ? '봇로어' : '페르소나';
+    const rawLabel = r.label || r.sourceName || `참고 ${num}`;
+    items.push({
+      insert,
+      title: `외부참고 #${num} · ${rawLabel}`,
+      badge: kindBadge,
+      subtitle: `${r.sourceName || kindBadge}${r.key ? ` · 키: ${String(r.key).slice(0, 32)}` : ` · ${String(r.content ?? '').length}자`}`,
+      search: `${insert} 외부참고 external ${kindBadge} ${r.sourceName ?? ''} ${rawLabel} ${r.key ?? ''}`.toLowerCase(),
+      ref: `ext${num}`,
+      excluded: false,
+    });
+  });
+
   return items;
 }
 
@@ -138,6 +169,23 @@ export function filterMentions(catalog, query = '', max = 10) {
   }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, max).map((x) => x.item);
+}
+
+/**
+ * Strips parenthesized labels from `@외부참고#N(label)` tokens whose reference is missing or disabled,
+ * so stale/disabled keywords never leak back into outgoing requests or conversation history.
+ */
+export function sanitizeExternalMentions(text, session) {
+  const raw = String(text ?? '');
+  if (!raw.includes('@외부참고#')) return raw;
+  const byNum = new Map();
+  (Array.isArray(session?.externalRefs) ? session.externalRefs : []).forEach((r, i) => {
+    if (r && typeof r === 'object') byNum.set(externalRefNum(r, i), r);
+  });
+  return raw.replace(/@외부참고#([1-9][0-9]*)\([^)\s]+\)/g, (full, numStr) => {
+    const r = byNum.get(Number(numStr));
+    return !r || r.enabled === false ? `@외부참고#${numStr}` : full;
+  });
 }
 
 /**
@@ -176,6 +224,18 @@ export function resolveMentionHints(text, session) {
   for (const m of raw.matchAll(/@대체인사#([1-9][0-9]*)/g)) {
     const idx = Number(m[1]) - 1;
     if (draft.alternateGreetings?.[idx] !== undefined) add('alt' + idx, `- g${idx}: 대체 인사말 #${idx + 1}`);
+  }
+  const extByNum = new Map();
+  (Array.isArray(session?.externalRefs) ? session.externalRefs : []).forEach((r, i) => {
+    if (r && typeof r === 'object') extByNum.set(externalRefNum(r, i), r);
+  });
+  for (const m of raw.matchAll(/@외부참고#([1-9][0-9]*)(?:\([^)\s]+\))?/g)) {
+    const num = Number(m[1]);
+    const r = extByNum.get(num);
+    if (!r) { add('ext' + num, `- @외부참고#${num}: 삭제된 외부 참고자료 — 본문 미전달`); continue; }
+    const kindLabel = r.kind === 'moduleLore' ? '모듈 로어북' : r.kind === 'characterLore' ? '다른 봇 로어북' : '페르소나';
+    if (r.enabled === false) add('ext' + num, `- @외부참고#${num}: 현재 요청에서 제외됨 — 본문 미전달`);
+    else add('ext' + num, `- @외부참고#${num}: ${kindLabel} · ${cleanLabel(r.sourceName || '', 24)} / ${cleanLabel(r.label || r.sourceName || '참고', 30)}`);
   }
   for (const m of raw.matchAll(/(?:^|\s)(@[A-Za-z가-힣]+)/g)) {
     const found = FIXED_BY_TOKEN.get(m[1].toLowerCase());
