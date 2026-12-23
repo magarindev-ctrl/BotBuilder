@@ -118,3 +118,74 @@ test('봇빌더 registers itself for Dusk Atelier and answers open and draft req
     assert.equal([...store.keys()].filter(k => k.startsWith('da_interop:reg:')).length, 1);
   } finally { app.destroy(); dom.window.close(); }
 });
+
+test('Astra M11: RisuNest IPC listener registers before publish, filters sender/size, sets actionFor, unsubscribes, and draftForInterop excludes translatorNote', async () => {
+  const h = harness();
+  const events = [];
+  let listener = null, removed = false;
+  const posted = [];
+  const api = {
+    addPluginChannelListener: async (channel, fn) => {
+      assert.equal(channel, 'da-interop');
+      events.push('listen');
+      listener = fn;
+      return () => { removed = true; };
+    },
+    postPluginChannelMessage: async (target, channel, payload) => {
+      events.push('publish:' + target);
+      posted.push({ target, channel, payload });
+    },
+  };
+  let runs = 0;
+  const origSet = h.storage.setItem;
+  h.storage.setItem = async (k, v) => { events.push('set:' + k); return origSet(k, v); };
+  const handle = await registerInterop(h.storage, {
+    id: ID, name: '테스트', version: '1.3.0', pluginName: 'test_plugin',
+    actions: [{ key: 'open', label: '열기', run: async () => { runs++; return { opened: true }; } }],
+  }, { ...h.options, api, runtime: { app: { id: 'risunest' } } });
+
+  assert.equal(events[0], 'listen', 'IPC listener must be registered before first publish');
+  assert.ok(posted.length >= 1 && posted[0].target === 'dusk_atelier' && posted[0].channel === 'da-interop');
+
+  // Reject non-dusk_atelier sender
+  await listener({ k: INTEROP_KEYS.action + ID, v: JSON.stringify({ rev: 1, key: 'open', updatedAt: h.clock.now }) }, { sender: 'evil_plugin' });
+  assert.equal(runs, 0);
+
+  // Reject oversized UTF-8 payload
+  await listener({ k: INTEROP_KEYS.action + ID, v: JSON.stringify({ rev: 2, key: 'open', pad: '가'.repeat(400000), updatedAt: h.clock.now }) }, { sender: 'dusk_atelier' });
+  assert.equal(runs, 0);
+
+  // Accept valid dusk_atelier action message and publish numeric actionFor
+  await listener({ k: INTEROP_KEYS.action + ID, v: JSON.stringify({ rev: 3, key: 'open', updatedAt: h.clock.now }) }, { sender: 'dusk_atelier' });
+  assert.equal(runs, 1);
+  assert.equal(h.reg().actionRev, 3);
+  assert.equal(h.reg().actionFor, 3);
+  assert.deepEqual(h.reg().actionResult, { opened: true });
+
+  // Dusk ack >= actionFor clears cached actionResult and stays cleared across refresh
+  await listener({ k: INTEROP_KEYS.action + ID, v: JSON.stringify({ rev: 3, key: 'open', ack: 3, updatedAt: h.clock.now }) }, { sender: 'dusk_atelier' });
+  assert.equal(h.reg().actionResult, null);
+  await handle.refresh();
+  assert.equal(h.reg().actionResult, null);
+
+  handle.stop();
+  assert.equal(removed, true);
+  await listener({ k: INTEROP_KEYS.action + ID, v: JSON.stringify({ rev: 4, key: 'open', updatedAt: h.clock.now }) }, { sender: 'dusk_atelier' });
+  assert.equal(runs, 1, 'stopped listener must ignore further IPC messages');
+
+  // draftForInterop excludes private translatorNote
+  const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'https://local.test/' });
+  dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  const store = new Map();
+  const appApi = { pluginStorage: { getItem: async k => store.get(k) ?? null, setItem: async (k, v) => { store.set(k, v); }, removeItem: async k => store.delete(k) }, registerSetting: async () => {}, registerButton: async () => ({}), onUnload: async () => {}, showContainer: async () => {}, hideContainer: async () => {}, runLLMModel: async () => ({ type: 'success', result: '{}' }) };
+  const app = new Workshop(appApi, dom.window.document);
+  try {
+    await app.init();
+    app.s.draft.translatorNote = 'PRIVATE_NOTE';
+    app.s.draft.nickname = '별명';
+    const exported = app.draftForInterop();
+    assert.equal(exported.draft.nickname, '별명');
+    assert.equal(Object.hasOwn(exported.draft, 'translatorNote'), false);
+    assert.equal(Object.hasOwn(exported.draft, 'brief'), false);
+  } finally { app.destroy(); dom.window.close(); }
+});

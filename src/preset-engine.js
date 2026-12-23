@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Independent preset assembly for the workshop. Never reads or mutates host chat state.
 import { assert, clone, bytes, parseVariables, MAX_INPUT_CHARS, CBS_BYTES_LIMIT, PROMPT_BYTES_LIMIT, requestLorebook, historyOptions } from './core.js';
+import { selectConversationHistory } from './compaction.js';
 import { normalizePreset, PRESET_LIMIT } from './preset-format.js';
 import { parseToggleTree, toggleDefault } from './preset-v2.js';
 import { calculatePreset } from './preset-calc.js';
@@ -210,10 +211,11 @@ export function assemblePreset(rawState,session,task,directMessages,options={}) 
   const d=session.draft, env=state.environment;
   let lore=requestLorebook(session).map(({entry:l})=>'['+(l.comment||l.key)+']\n'+l.content).join('\n\n');
   const currentUser={role:'user',content:'[공방 작업 지침]\n'+directMessages[0].content+'\n\n'+directMessages[1].content};
-  const allHistory=session.thread.filter(m=>!m.error&&['user','assistant'].includes(m.role)).map(m=>({role:m.role,content:m.content}));
-  const keep=historyOptions(options).historyTurns*2;
-  const omittedHistory=Math.max(0,allHistory.length-keep);
-  const history=omittedHistory?allHistory.slice(-keep):allHistory;
+  const selectedHistory = selectConversationHistory(session.thread, historyOptions(options).historyTurns, options.compaction ?? session.compaction);
+  const omittedHistory = selectedHistory.omitted;
+  const history = selectedHistory.summary
+    ? [{ role: 'system', content: '[누적 설계 대화 요약]\n' + selectedHistory.summary }, ...selectedHistory.messages]
+    : selectedHistory.messages;
   const chats=[...history,currentUser];
   const context={globals,variables,fields:{char:d.name??'',user:env.userName,description:d.desc??'',personality:d.personality??'',scenario:d.scenario??'',persona:env.persona,firstmessage:d.firstMessage??'',first_message:d.firstMessage??'',systemprompt:d.systemPrompt??'',lorebook:lore,chatindex:String(chats.length-1),lastusermessage:currentUser.content,lastcharmessage:history.findLast(m=>m.role==='assistant')?.content??'',original:p.mainPrompt,slot:''}};
   const messages=[],trace=[],issues=[],moduleTrace=[],presetRegexTrace=[],selectedModules=activeModules(state);let userCount=0;
@@ -282,10 +284,31 @@ export function assemblePreset(rawState,session,task,directMessages,options={}) 
         push(b.role2??'system',text,i);
         if(b.type==='lorebook'&&text)context.loreUsage.used=true;
       } else if(b.type==='chatML') {
-        const text=renderPresetText(b.text??'',context), regex=/<\|im_start\|>(system|user|assistant)\r?\n([\s\S]*?)(?:<\|im_end\|>|$)/g;
-        let match,position=0;
-        while((match=regex.exec(text))) { assert(!text.slice(position,match.index).trim(),'ChatML 시작 표기 앞에 해석할 수 없는 내용이 있습니다.'); push(match[1],match[2],i);position=regex.lastIndex; }
-        assert(position>0&&!text.slice(position).trim(),'지원하지 않는 ChatML 형식입니다.');
+        // Protect ONLY literal top-level markers inside the trusted preset template so interpolated fields,
+        // variables, toggles, macro transforms, or split-token concatenations can never inject ChatML roles.
+        const rawTpl = b.text ?? '';
+        let nonce = 0;
+        const pool = [rawTpl, ...Object.values(context.fields ?? {}), ...Object.values(context.globals ?? {}), ...Object.values(context.variables ?? {})].map(v => String(v ?? ''));
+        let tokStart, tokEnd;
+        do {
+          const id = `${Date.now().toString(36)}_${nonce++}`;
+          tokStart = `\x00BB_IMS_${id}\x00`;
+          tokEnd = `\x00BB_IME_${id}\x00`;
+        } while (pool.some(s => s.includes(tokStart) || s.includes(tokEnd)));
+        let marked = '', depth = 0;
+        for (let pos = 0; pos < rawTpl.length; ) {
+          if (rawTpl.startsWith('{{', pos)) { depth++; marked += '{{'; pos += 2; continue; }
+          if (depth > 0 && rawTpl.startsWith('}}', pos)) { depth--; marked += '}}'; pos += 2; continue; }
+          if (depth === 0 && rawTpl.startsWith('<|im_start|>', pos)) { marked += tokStart; pos += 12; continue; }
+          if (depth === 0 && rawTpl.startsWith('<|im_end|>', pos)) { marked += tokEnd; pos += 10; continue; }
+          marked += rawTpl[pos++];
+        }
+        const safeText = renderPresetText(marked, context).replace(/<\|im_(?:start|end)\|>/gi, '');
+        const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(`${escRe(tokStart)}(system|user|assistant)\\r?\\n([\\s\\S]*?)(?:${escRe(tokEnd)}|$)`, 'g');
+        let match, position = 0;
+        while ((match = regex.exec(safeText))) { assert(!safeText.slice(position, match.index).trim(), 'ChatML 시작 표기 앞에 해석할 수 없는 내용이 있습니다.'); push(match[1], match[2], i); position = regex.lastIndex; }
+        assert(position > 0 && !safeText.slice(position).trim(), '지원하지 않는 ChatML 형식입니다.');
       } else if(b.type==='cache') {
         const depth=b.depth??1,filter=b.role??'all';
         assert(Number.isInteger(depth)&&depth>=0&&depth<=3000,'캐시 깊이는 0~3,000 정수여야 합니다.');

@@ -114,12 +114,17 @@ try {
   results.push({name:'opaque full-frame manuscript after hidden bootstrap, resize and reopen',passed:true,layouts:layouts.length});
   await page.emulateMedia({ colorScheme: 'dark' });
   await frame.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-  const neutral = await frame.evaluate(() => ['#story-workshop','.editor','.conversation','.composer','.hero','.navitem[aria-current=page]','button.primary'].map(selector=>({selector,background:getComputedStyle(document.querySelector(selector)).backgroundColor,color:getComputedStyle(document.querySelector(selector)).color,gradient:getComputedStyle(document.querySelector(selector)).backgroundImage})));
-  for(const surface of neutral) for(const match of (surface.background+' '+surface.color+' '+surface.gradient).matchAll(/rgba?\(([^)]+)\)/g)) {
-    const [r,g,b,alpha=1]=match[1].split(',').map(Number); if(alpha===0)continue;
-    assert.ok(Math.max(r,g,b)-Math.min(r,g,b)<=1, surface.selector+': unwanted color cast');
-  }
-  results.push({name:'neutral charcoal dark surfaces and controls',passed:true});
+  const palette = await frame.evaluate(() => ({
+    root: getComputedStyle(document.querySelector('#story-workshop')).backgroundColor,
+    composer: getComputedStyle(document.querySelector('.composer')).backgroundColor,
+    primary: getComputedStyle(document.querySelector('button.primary')).backgroundColor,
+    ink: getComputedStyle(document.querySelector('#story-workshop')).color,
+  }));
+  assert.equal(palette.root, 'rgb(24, 25, 29)', 'RisuHelper v1.3.10 calm dark bg #18191D');
+  assert.equal(palette.composer, 'rgb(29, 31, 36)', 'RisuHelper v1.3.10 calm dark panel #1D1F24');
+  assert.equal(palette.primary, 'rgb(82, 109, 192)', 'RisuHelper v1.3.10 calm dark primary #526DC0');
+  assert.notEqual(palette.ink, palette.root, 'foreground ink contrasts with background');
+  results.push({name:'RisuHelper v1.3.10 calm dark palette and contrast',passed:true,palette});
   await page.locator('#plugin').screenshot({ path: 'artifacts/workshop-dark.png', animations: 'disabled' });
   await frame.getByRole('button', { name: '설정', exact: true }).click();
   await frame.getByRole('combobox', { name: '화면 테마' }).selectOption('light');

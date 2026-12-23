@@ -1,10 +1,17 @@
 import { RE2JS } from 're2js';
 import { isTextEdit, resolveTextValue, textEditPreview, reviewTextValue } from './text-edits.js';
+import { selectConversationHistory, normalizeCompaction } from './compaction.js';
+import { validateRequestFiles } from './attachments.js';
+import { ensureDbWritePermission, saveNewCharacterToHost } from './host.js';
 
-export const VERSION = '1.2.6';
+export const VERSION = '1.3.0';
+export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 export const PREFIX = 'risu-character-editor:v1:';
-export const FIELDS = ['name', 'image', 'desc', 'personality', 'scenario', 'systemPrompt', 'postHistoryInstructions', 'replaceGlobalNote', 'exampleMessage', 'creatorNotes', 'creator', 'characterVersion', 'tags', 'firstMessage', 'alternateGreetings', 'globalLore', 'customscript', 'triggerscript', 'defaultVariables', 'additionalAssets', 'ccAssets'];
-const ARRAY_FIELDS = ['globalLore', 'customscript', 'triggerscript', 'additionalAssets', 'ccAssets'];
+export const OPTIONAL_FIELDS = ['nickname', 'additionalText', 'backgroundHTML', 'depth_prompt', 'customModuleToggle', 'translatorNote', 'loreSettings', 'bias', 'viewScreen'];
+export const FIELDS = ['name', 'image', 'desc', 'personality', 'scenario', 'systemPrompt', 'postHistoryInstructions', 'replaceGlobalNote', 'exampleMessage', 'creatorNotes', 'creator', 'characterVersion', 'tags', 'firstMessage', 'alternateGreetings', 'globalLore', 'customscript', 'triggerscript', 'defaultVariables', 'additionalAssets', 'emotionImages', 'ccAssets', ...OPTIONAL_FIELDS];
+// Explicit whitelist handed to Dusk Atelier via DA Interop v1 (never exposes private notes/brief/translatorNote).
+export const INTEROP_DRAFT_FIELDS = ['name', 'image', 'desc', 'personality', 'scenario', 'systemPrompt', 'postHistoryInstructions', 'replaceGlobalNote', 'exampleMessage', 'creatorNotes', 'creator', 'characterVersion', 'tags', 'firstMessage', 'alternateGreetings', 'globalLore', 'customscript', 'triggerscript', 'defaultVariables', 'additionalAssets', 'emotionImages', 'ccAssets', 'nickname', 'additionalText', 'backgroundHTML', 'depth_prompt', 'customModuleToggle', 'loreSettings', 'bias', 'viewScreen'];
+const ARRAY_FIELDS = ['globalLore', 'customscript', 'triggerscript', 'additionalAssets', 'emotionImages', 'ccAssets'];
 const dangerous = new Set(['__proto__', 'prototype', 'constructor']);
 export const clone = (x) => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
 export const equal = (a, b) => stable(a) === stable(b);
@@ -59,6 +66,63 @@ export function removeAdditionalAssets(character, selected) {
     !removedNames.has(asset.name) || keptNames.has(asset.name));
   return result;
 }
+export function renameAdditionalAsset(character, index, newName) {
+  const list = clone(character.additionalAssets ?? []);
+  assert(index >= 0 && index < list.length, '에셋 항목을 찾을 수 없습니다.');
+  const oldName = list[index][0], oldPath = list[index][1];
+  list[index][0] = newName;
+  const result = { ...character, additionalAssets: list };
+  if (Array.isArray(character.ccAssets)) {
+    const stillHasOld = list.some((entry) => entry[0] === oldName);
+    result.ccAssets = clone(character.ccAssets).map((asset) => {
+      if (asset.type === 'emotion' || (asset.type === 'icon' && asset.name === 'main')) return asset;
+      if (oldPath && asset.uri === oldPath && asset.name === oldName) return { ...asset, name: newName };
+      if (!stillHasOld && asset.name === oldName) return { ...asset, name: newName };
+      return asset;
+    });
+  }
+  return result;
+}
+export function renameEmotionImage(character, index, newName) {
+  const list = clone(character.emotionImages ?? []);
+  assert(index >= 0 && index < list.length, '감정 이미지 항목을 찾을 수 없습니다.');
+  const oldName = list[index][0], oldPath = list[index][1];
+  list[index][0] = newName;
+  const result = { ...character, emotionImages: list };
+  if (Array.isArray(character.ccAssets)) {
+    const stillHasOld = list.some((entry) => entry[0] === oldName);
+    result.ccAssets = clone(character.ccAssets).map((asset) => {
+      if (asset.type !== 'emotion') return asset;
+      if (oldPath && asset.uri === oldPath && asset.name === oldName) return { ...asset, name: newName };
+      if (!stillHasOld && asset.name === oldName) return { ...asset, name: newName };
+      return asset;
+    });
+  }
+  return result;
+}
+export function removeEmotionImages(character, selected) {
+  const list = character.emotionImages ?? [], removed = new Set(selected);
+  assert([...removed].every(entry => list.includes(entry)), '감정 이미지 목록이 변경되었습니다. 다시 선택해 주세요.');
+  const emotionImages = list.filter(entry => !removed.has(entry));
+  const removedNames = new Set([...removed].map(entry => entry[0]));
+  const keptNames = new Set(emotionImages.map(entry => entry[0]));
+  const result = { ...character, emotionImages };
+  if (Array.isArray(character.ccAssets)) result.ccAssets = character.ccAssets.filter(asset =>
+    asset.type !== 'emotion' || !removedNames.has(asset.name) || keptNames.has(asset.name));
+  return result;
+}
+// Hydrates top-level creator/characterVersion/tags from host additionalData when present.
+export function hydrateMetaFields(raw) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const out = clone(raw);
+  const ad = out.additionalData;
+  if (ad && typeof ad === 'object') {
+    if (Object.hasOwn(ad, 'creator') && typeof ad.creator === 'string') out.creator = ad.creator;
+    if (Object.hasOwn(ad, 'character_version') && typeof ad.character_version === 'string') out.characterVersion = ad.character_version;
+    if (Object.hasOwn(ad, 'tag') && Array.isArray(ad.tag)) out.tags = clone(ad.tag);
+  }
+  return out;
+}
 export function blankCharacter() {
   return { type: "character", chaId: uid(), name: "이름 없는 이야기", desc: "", firstMessage: "", notes: "", chats: [{ id: uid(), name: "Chat 1", message: [], note: "", localLore: [] }], chatFolders: [], chatPage: 0, viewScreen: "none", bias: [], emotionImages: [], globalLore: [], loreSettings: { scanDepth: 5, tokenBudget: 99999, recursiveScanning: false, fullWordMatching: false }, sdData: [], utilityBot: false, customscript: [], triggerscript: [], exampleMessage: "", creatorNotes: "", systemPrompt: "", postHistoryInstructions: "", alternateGreetings: [], tags: [], creator: "", characterVersion: "1.0", personality: "", scenario: "", firstMsgIndex: -1, additionalText: "", defaultVariables: "", additionalAssets: [] };
 }
@@ -67,15 +131,18 @@ export function newSession() {
 }
 export function sessionFromCharacter(raw) {
   assert(raw && raw.chaId && (!raw.type || raw.type === "character"), "일반 캐릭터만 불러올 수 있습니다.");
+  const hydrated = hydrateMetaFields(raw);
   const s = newSession();
-  s.targetId = raw.chaId;
-  s.source = clone(raw);
+  s.targetId = hydrated.chaId;
+  s.source = clone(hydrated);
   delete s.source.chats;
   delete s.source.chatFolders;
   delete s.source.chatPage;
   s.draft = { ...blankCharacter(), ...s.source };
-  if (!Object.hasOwn(s.source, "loreSettings")) delete s.draft.loreSettings;
-  s.base = editable(raw);
+  for (const key of OPTIONAL_FIELDS) {
+    if (!Object.hasOwn(s.source, key)) delete s.draft[key];
+  }
+  s.base = editable(hydrated);
   return s;
 }
 export function snapshot(session) {
@@ -100,7 +167,39 @@ export function restoreSnapshot(value) {
   assert(s.requests && s.selected && s.promptDrafts, "저장본 작업 정보가 없습니다.");
   if (s.loreIncluded !== void 0) assert(Array.isArray(s.loreIncluded) && s.loreIncluded.every((value2) => typeof value2 === "boolean"), "저장본 로어북 포함 설정이 올바르지 않습니다.");
   for (const images of Object.values(s.requestImages ?? {})) validateRequestImages(images);
-  for (const message of s.thread) if (message.images) validateRequestImages(message.images);
+  for (const files of Object.values(s.requestFiles ?? {})) validateRequestFiles(files);
+  for (const message of s.thread) {
+    if (message.images) validateRequestImages(message.images);
+    if (message.files) validateRequestFiles(message.files);
+  }
+  if (s.compaction !== undefined && s.compaction !== null) s.compaction = normalizeCompaction(s.compaction, s.thread.length);
+  if (s.deletedTailStash !== undefined) {
+    assert(Array.isArray(s.deletedTailStash), "저장본 삭제 복구 기록 형식이 올바르지 않습니다.");
+    for (const item of s.deletedTailStash) {
+      assert(item?.msg && ["user", "assistant"].includes(item.msg.role) && typeof item.msg.content === "string", "저장본 삭제 복구 메시지 형식이 올바르지 않습니다.");
+      if (item.msg.images) validateRequestImages(item.msg.images);
+      if (item.msg.files) validateRequestFiles(item.msg.files);
+    }
+  }
+  // Legacy v1.2.x baseline migration: newly added OPTIONAL_FIELDS must not create false dirty states or phantom conflicts.
+  if (s.targetId && s.base) {
+    const defaults = blankCharacter();
+    const normalizeLegacyDraft = (target) => {
+      if (!target || typeof target !== 'object') return;
+      for (const key of OPTIONAL_FIELDS) {
+        if (!Object.hasOwn(s.base, key) && !(s.source && Object.hasOwn(s.source, key))) {
+          if (Object.hasOwn(target, key) && equal(target[key], defaults[key])) delete target[key];
+        }
+      }
+    };
+    normalizeLegacyDraft(s.draft);
+    for (const c of s.candidates) if (!c.status && c.before) normalizeLegacyDraft(c.before);
+    if (s.undo?.before) normalizeLegacyDraft(s.undo.before);
+    for (const key of OPTIONAL_FIELDS) {
+      if (!Object.hasOwn(s.base, key) && s.source && Object.hasOwn(s.source, key)) s.base[key] = clone(s.source[key]);
+    }
+  }
+  if (!Number.isInteger(s.revisionSeq) || s.revisionSeq < s.revision) s.revisionSeq = s.revision;
   s.loreIncluded = loreSelection(s);
   for (const c of s.candidates) if (!c.status) {
     assert(c.before && (c.packet || Array.isArray(c.packets) && c.packets.length), "저장본 제안 형식이 올바르지 않습니다.");
@@ -122,9 +221,33 @@ export function luaFirstTriggers(triggers = []) {
   return [triggers[at], ...triggers.slice(0, at), ...triggers.slice(at + 1)];
 }
 
+function loreEntryForLlm(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  const { folder, enabled, extentions, ...rest } = entry;
+  return extentions && Object.hasOwn(extentions, 'risu_case_sensitive')
+    ? { ...rest, caseSensitive: Boolean(extentions.risu_case_sensitive) }
+    : rest;
+}
 export function contextOf(draft) {
+  const alts = Array.isArray(draft.alternateGreetings) ? draft.alternateGreetings : [];
+  const emotions = Array.isArray(draft.emotionImages) ? draft.emotionImages : [];
   return { name: draft.name, description: draft.desc, personality: draft.personality, scenario: draft.scenario, firstMessage: draft.firstMessage,
-    lorebook: (draft.globalLore ?? []).map((entry, i) => ({ ref: 'l' + i, entry })),
+    ...(draft.systemPrompt ? { systemPrompt: draft.systemPrompt } : {}),
+    ...(draft.replaceGlobalNote ? { replaceGlobalNote: draft.replaceGlobalNote } : {}),
+    ...(draft.postHistoryInstructions ? { postHistoryInstructions: draft.postHistoryInstructions } : {}),
+    ...(draft.exampleMessage ? { exampleMessage: draft.exampleMessage } : {}),
+    ...(draft.creatorNotes ? { creatorNotes: draft.creatorNotes } : {}),
+    ...(alts.length ? { alternateGreetings: alts.map((text, i) => ({ ref: 'g' + i, text })) } : {}),
+    ...(draft.backgroundHTML ? { backgroundHTML: draft.backgroundHTML } : {}),
+    ...(draft.nickname ? { nickname: draft.nickname } : {}),
+    ...(draft.additionalText ? { additionalText: draft.additionalText } : {}),
+    ...(draft.depth_prompt?.prompt ? { depth_prompt: draft.depth_prompt } : {}),
+    ...(draft.customModuleToggle ? { customModuleToggle: draft.customModuleToggle } : {}),
+    ...(draft.loreSettings ? { loreSettings: draft.loreSettings } : {}),
+    ...(Array.isArray(draft.tags) && draft.tags.length ? { tags: draft.tags } : {}),
+    ...(draft.viewScreen && draft.viewScreen !== 'none' ? { viewScreen: draft.viewScreen } : {}),
+    ...(emotions.length ? { emotionImages: emotions.map((e) => e?.[0] ?? '') } : {}),
+    lorebook: (draft.globalLore ?? []).map((entry, i) => ({ ref: 'l' + i, entry: loreEntryForLlm(entry) })),
     regex: (draft.customscript ?? []).map((rule, i) => ({ ref: 'r' + i, rule })),
     scripts: luaEntries(draft), defaultVariables: draft.defaultVariables ?? '', assets: draft.additionalAssets ?? [] };
 }
@@ -202,7 +325,7 @@ export function formatFor(task, session, options = {}) {
   const contract = options.includeContract === false ? '' : jsonContract(task, options) + '\n\n';
   const patchGuide = '[기존 원문 부분편집 예시 — 예시 전용 원문과 ref이며 실제 현재안으로 교체할 것]\n원문: ' + JSON.stringify(patchExample.source) + '\n응답: ' + exampleText(patchExample.packet);
   const allowedParts = [];
-  if (task === 'lorebook' || task === 'workshop') allowedParts.push('lore entry=comment,key,secondkey,content,insertorder,mode,alwaysActive,selective,useRegex,activationPercent');
+  if (task === 'lorebook' || task === 'workshop') allowedParts.push('lore entry=comment,key,secondkey,content,insertorder,mode,alwaysActive,selective,useRegex,activationPercent,caseSensitive');
   if (task === 'regex' || task === 'choiceGreeting' || task === 'workshop') allowedParts.push('regex rule=comment,in,out,type,flag,ableFlag');
   const refTail = ['lorebook', 'regex', 'lua', 'workshop'].includes(task) ? '삭제 목록에는 현재 원고의 ref만 사용할 것.' : '';
   const fieldFooter = (allowedParts.length ? '\n허용 필드: ' + allowedParts.join('; ') + '.' : '') + (refTail ? (allowedParts.length ? ' ' : '\n') + refTail : '');
@@ -213,16 +336,17 @@ export function historyOptions(settings = {}) {
   const turns = Number.isInteger(settings.historyTurns) && settings.historyTurns >= HISTORY_TURNS_MIN && settings.historyTurns <= HISTORY_TURNS_MAX ? settings.historyTurns : HISTORY_TURNS_DEFAULT;
   return { historyTurns: turns };
 }
-// The conversation sent with a request: the most recent turns only (a turn is one user message and one answer).
-// Older messages are replaced by a one-line note; no summary is produced.
-export function recentConversation(thread, turns) {
-  const all = thread.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }));
-  const keep = Math.max(1, turns) * 2;
-  if (all.length <= keep) return all;
-  const omitted = all.length - keep;
-  return [{ note: `이전 대화 ${omitted}개는 보내지 않았다. 요약은 제공하지 않는다. 이어지는 대화는 가장 최근 ${keep}개다.` }, ...all.slice(-keep)];
+// The conversation sent with a request: uses the shared compaction-aware history selector.
+// Older uncompacted messages become a one-line note; an active compaction summary leads once.
+export function recentConversation(thread, turns, compaction = null) {
+  const selected = selectConversationHistory(thread, turns, compaction);
+  const out = [];
+  if (selected.summary) out.push({ role: 'system', note: '[누적 설계 대화 요약]', content: selected.summary });
+  if (selected.omitted > 0) out.push({ note: `이전 대화 ${selected.omitted}개는 보내지 않았다. 요약은 제공하지 않는다. 이어지는 대화는 가장 최근 ${selected.messages.length}개다.` });
+  out.push(...selected.messages);
+  return out;
 }
-const SUMMARY_FIELDS = { description: 'desc', personality: 'personality', scenario: 'scenario', firstMessage: 'firstMessage', systemPrompt: 'systemPrompt', postHistoryInstructions: 'postHistoryInstructions', exampleMessage: 'exampleMessage', creatorNotes: 'creatorNotes', defaultVariables: 'defaultVariables' };
+const SUMMARY_FIELDS = { description: 'desc', personality: 'personality', scenario: 'scenario', firstMessage: 'firstMessage', systemPrompt: 'systemPrompt', postHistoryInstructions: 'postHistoryInstructions', replaceGlobalNote: 'replaceGlobalNote', exampleMessage: 'exampleMessage', creatorNotes: 'creatorNotes', backgroundHTML: 'backgroundHTML', additionalText: 'additionalText', customModuleToggle: 'customModuleToggle', nickname: 'nickname', defaultVariables: 'defaultVariables' };
 const chars = (text) => (text ?? '').length;
 // Workshop summary mode: field names and sizes, an index of lorebook/regex/Lua, no bodies. For design talk only.
 export function draftSummary(session, context) {
@@ -230,10 +354,12 @@ export function draftSummary(session, context) {
   return {
     summaryMode: true, name: d.name,
     fields: Object.fromEntries(Object.entries(SUMMARY_FIELDS).map(([key, field]) => [key, { chars: chars(d[field]) }])),
+    ...(context.alternateGreetings?.length ? { alternateGreetings: context.alternateGreetings.map((g) => ({ ref: g.ref, chars: chars(g.text) })) } : {}),
     lorebook: context.lorebook.map(({ ref, entry }) => ({ ref, comment: entry.comment, key: entry.key, chars: chars(entry.content) })),
     regex: context.regex.map(({ ref, rule }) => ({ ref, comment: rule.comment, type: rule.type, chars: chars(rule.in) + chars(rule.out) })),
     scripts: context.scripts.map((s) => ({ ref: s.ref, comment: s.comment, chars: chars(s.code) })),
     assets: context.assets.length,
+    ...(context.emotionImages?.length ? { emotionImages: context.emotionImages.length } : {}),
     note: '요약 모드: 원고 본문은 보내지 않았다(필드마다 글자 수만). 기존 본문의 부분편집(edits)은 쓸 수 없고 기존 항목의 수정·삭제도 제안하지 마라. 설계 논의는 reply로 답하고, 새 항목(ref:null)의 완성 본문은 제안할 수 있다. 기존 본문을 고쳐야 하면 reply에서 사용자에게 요약 모드를 끄고 다시 요청하라고 안내하라.',
   };
 }
@@ -243,10 +369,19 @@ export function referenceSummaryContext(context) {
   return {
     summaryMode: true, name: context.name,
     description: omittedText(context.description), personality: omittedText(context.personality), scenario: omittedText(context.scenario), firstMessage: omittedText(context.firstMessage),
+    ...(context.systemPrompt ? { systemPrompt: omittedText(context.systemPrompt) } : {}),
+    ...(context.replaceGlobalNote ? { replaceGlobalNote: omittedText(context.replaceGlobalNote) } : {}),
+    ...(context.postHistoryInstructions ? { postHistoryInstructions: omittedText(context.postHistoryInstructions) } : {}),
+    ...(context.exampleMessage ? { exampleMessage: omittedText(context.exampleMessage) } : {}),
+    ...(context.creatorNotes ? { creatorNotes: omittedText(context.creatorNotes) } : {}),
+    ...(context.additionalText ? { additionalText: omittedText(context.additionalText) } : {}),
+    ...(context.backgroundHTML ? { backgroundHTML: omittedText(context.backgroundHTML) } : {}),
+    ...(context.alternateGreetings?.length ? { alternateGreetings: context.alternateGreetings.map((g) => ({ ref: g.ref, summary: { chars: chars(g.text) } })) } : {}),
     lorebook: context.lorebook.map(({ ref, entry }) => ({ ref, summary: { comment: entry.comment, key: entry.key, chars: chars(entry.content) } })),
     regex: context.regex.map(({ ref, rule }) => ({ ref, summary: { comment: rule.comment, type: rule.type, chars: chars(rule.in) + chars(rule.out) } })),
     scripts: context.scripts.map((s) => ({ ref: s.ref, summary: { comment: s.comment, chars: chars(s.code) } })),
     defaultVariables: context.defaultVariables, assets: context.assets.length,
+    ...(context.emotionImages?.length ? { emotionImages: context.emotionImages.length } : {}),
   };
 }
 // Focused context for a chunk step: fields and items changed so far or targeted by this step are sent whole, the rest as sizes.
@@ -257,10 +392,17 @@ export function focusContext(task, context, taskRef, focus) {
   const regexList = allRegex ? context.regex : context.regex.map((item) => regex.has(Number(item.ref.slice(1))) ? item : { ref: item.ref, summary: { comment: item.rule.comment, type: item.rule.type, chars: chars(item.rule.in) + chars(item.rule.out) } });
   const scriptList = allScripts ? context.scripts : context.scripts.map((item) => scripts.has(item.ref) ? item : { ref: item.ref, summary: { comment: item.comment, chars: chars(item.code) } });
   const text = (key, value) => allFields || fields.has(key) ? value : omittedText(value);
+  const optText = (key) => context[key] !== undefined ? { [key]: text(key, context[key]) } : {};
   const note = '분할 작업 구간 요청: 이전 구간에서 바뀐 필드·항목과 이번 구간 대상만 본문을 보냈고, 나머지는 길이만 적었다(omitted·summary). 본문을 보내지 않은 필드·항목은 이번 구간에서 edits로 수정하거나 삭제하지 마라. 그 수정이 꼭 필요하면 plan에 남기고 reply에 적어라.';
-  if (task === 'workshop') return { ...context, description: text('description', context.description), personality: text('personality', context.personality), scenario: text('scenario', context.scenario), firstMessage: text('firstMessage', context.firstMessage), lorebook: loreList, regex: regexList, scripts: scriptList, focusNote: note };
+  if (task === 'workshop') return {
+    ...context,
+    description: text('description', context.description), personality: text('personality', context.personality), scenario: text('scenario', context.scenario), firstMessage: text('firstMessage', context.firstMessage),
+    ...optText('systemPrompt'), ...optText('replaceGlobalNote'), ...optText('postHistoryInstructions'), ...optText('exampleMessage'), ...optText('creatorNotes'), ...optText('additionalText'), ...optText('backgroundHTML'), ...optText('customModuleToggle'),
+    ...(context.alternateGreetings ? { alternateGreetings: allFields || fields.has('alternateGreetings') ? context.alternateGreetings : context.alternateGreetings.map((g) => ({ ref: g.ref, summary: { chars: chars(g.text) } })) } : {}),
+    lorebook: loreList, regex: regexList, scripts: scriptList, focusNote: note,
+  };
   if (task === 'lorebook') return { entries: loreList, focusNote: note };
-  if (task === 'regex') return { rules: regexList, focusNote: note };
+  if (task === 'regex') return { rules: regexList, ...(context.backgroundHTML !== undefined ? { backgroundHTML: text('backgroundHTML', context.backgroundHTML) } : {}), focusNote: note };
   if (task === 'lua') return { scripts: scriptList, variables: context.defaultVariables, focusNote: note };
   if (task === 'choiceGreeting') return { text: context.firstMessage, scripts: scriptList, variables: context.defaultVariables, regex: regexList, focusNote: note };
   return taskRef;
@@ -274,10 +416,19 @@ const TASK_DRAFT_DEDUP = {
   description: { drop: ['description'], note: '현재 캐릭터 설명은 [현재안]에 한 번만 제공했다.' },
   greeting: { drop: ['firstMessage'], note: '현재 첫 메시지는 [현재안]에 한 번만 제공했다.' },
   lorebook: { drop: ['lorebook'], note: '현재 로어북과 ref는 [현재안]에 한 번만 제공했다. 변경·추가 항목만 반환하라.' },
-  regex: { drop: ['regex'], note: '현재 정규식과 ref는 [현재안]에 한 번만 제공했다.' },
+  regex: { drop: ['regex', 'backgroundHTML'], note: '현재 정규식·ref와 백그라운드 임베딩은 [현재안]에 한 번만 제공했다.' },
   lua: { drop: ['scripts', 'defaultVariables'], note: '현재 Lua 스크립트·ref와 초기 변수는 [현재안]에 한 번만 제공했다.' },
   choiceGreeting: { drop: ['firstMessage', 'scripts', 'defaultVariables', 'regex'], note: '현재 첫 메시지·Lua·초기 변수·정규식은 [현재안]에 한 번만 제공했다.' },
 };
+export function isCandidateCompatible(c, session) {
+  return !!c && !c.status && !c.invalidated && !c.suspended
+    && (c.sessionId === undefined || c.sessionId === session.sessionId)
+    && (c.targetId === undefined || c.targetId === session.targetId)
+    && (c.revision === undefined || c.revision === session.revision)
+    && (c.promptRevision === undefined || c.promptRevision === session.promptRevision)
+    && (c.draftGen === undefined || c.draftGen === (session.draftGen ?? 0))
+    && (!c.before || equal(editable(c.before), editable(session.draft)));
+}
 export function composeMessages(session, task, request, prompt, options = {}) {
   assert(TASKS[task], "알 수 없는 요청입니다.");
   str(prompt.system, "시스템 프롬프트");
@@ -285,13 +436,20 @@ export function composeMessages(session, task, request, prompt, options = {}) {
   for (const slot of ["TASK_NAME", "CURRENT_DRAFT", "USER_REQUEST", "REFERENCE_CONTEXT", "OUTPUT_FORMAT"]) assert(prompt.user.includes("<<" + slot + ">>"), "프롬프트 치환 자리 누락: " + slot);
   const context = contextOf(session.draft);
   context.lorebook = requestLorebook(session);
-  const refs = { description: context.description, lorebook: context.lorebook, regex: context.regex, lua: { scripts: context.scripts, variables: context.defaultVariables }, greeting: context.firstMessage, choiceGreeting: { text: context.firstMessage, scripts: context.scripts, variables: context.defaultVariables, regex: context.regex } };
+  const regexRef = context.backgroundHTML !== undefined ? { rules: context.regex, backgroundHTML: context.backgroundHTML } : context.regex;
+  const extraDescKeys = ['personality', 'scenario', 'additionalText', 'systemPrompt', 'replaceGlobalNote', 'postHistoryInstructions', 'exampleMessage', 'creatorNotes', 'nickname', 'customModuleToggle', 'tags', 'depth_prompt'].filter((k) => {
+    const v = context[k];
+    return Array.isArray(v) ? v.length > 0 : Boolean(v);
+  });
+  const descRef = extraDescKeys.length ? { description: context.description, ...Object.fromEntries(extraDescKeys.map((k) => [k, context[k]])) } : context.description;
+  const greetRef = context.alternateGreetings?.length ? { firstMessage: context.firstMessage, alternateGreetings: context.alternateGreetings } : context.firstMessage;
+  const refs = { description: descRef, lorebook: context.lorebook, regex: regexRef, lua: { scripts: context.scripts, variables: context.defaultVariables }, greeting: greetRef, choiceGreeting: { text: context.firstMessage, scripts: context.scripts, variables: context.defaultVariables, regex: context.regex } };
   const focus = options.focus && typeof options.focus === 'object' ? options.focus : null;
   const summary = options.draftSummary === true && task === "workshop" && !focus;
   const refSummary = options.referenceSummary === true && task !== "workshop" && !focus;
   const current = summary ? draftSummary(session, context) : focus ? focusContext(task, context, refs[task], focus) : task === "workshop" ? context : refs[task];
   const character = focus ? focusContext('workshop', context, null, focus) : refSummary ? referenceSummaryContext(context) : clone(context);
-  const values = { TASK_NAME: TASKS[task].label, CURRENT_DRAFT: JSON.stringify(current), USER_REQUEST: request, REFERENCE_CONTEXT: JSON.stringify({ project: session.kind, brief: session.brief, character, conversation: recentConversation(session.thread, historyOptions(options).historyTurns), compatibility: compatibilityNote(task) }), OUTPUT_FORMAT: formatFor(task, session, { ...options, includeContract: false }) };
+  const values = { TASK_NAME: TASKS[task].label, CURRENT_DRAFT: JSON.stringify(current), USER_REQUEST: request, REFERENCE_CONTEXT: JSON.stringify({ project: session.kind, brief: session.brief, character, conversation: recentConversation(session.thread, historyOptions(options).historyTurns, options.compaction ?? session.compaction), compatibility: compatibilityNote(task) }), OUTPUT_FORMAT: formatFor(task, session, { ...options, includeContract: false }) };
   const reference = JSON.parse(values.REFERENCE_CONTEXT);
   if (task === "workshop") {
     delete reference.character;
@@ -300,11 +458,14 @@ export function composeMessages(session, task, request, prompt, options = {}) {
     const dedup = TASK_DRAFT_DEDUP[task];
     if (dedup && reference.character) {
       for (const k of dedup.drop) delete reference.character[k];
+      if (task === 'description') for (const k of extraDescKeys) delete reference.character[k];
+      if (task === 'greeting' && context.alternateGreetings?.length) delete reference.character.alternateGreetings;
       reference.currentDraftNote = dedup.note;
     }
     if (refSummary) reference.referenceSummaryNote = "참고자료 요약 모드: 현재 작업 외의 다른 원고 영역은 본문 대신 글자 수와 항목 색인(summary)만 제공했다. 다른 영역 본문이 필요하면 사용자에게 참고자료 요약 모드를 끄고 다시 요청하라고 안내하라.";
   }
-  const pendingProposals = session.candidates.filter((c) => !c.status).flatMap((c) => { const packets = candidatePackets(c); return packets.map((p, i) => ({ id: packets.length > 1 ? c.id + "#" + (i + 1) : c.id, task: p.task, data: filterLoreProposal(p, session).data })); });
+  // Exclude stale, suspended, invalidated, or incompatible pending proposals so excluded lorebook data never leaks back into context.
+  const pendingProposals = session.candidates.filter((c) => isCandidateCompatible(c, session)).flatMap((c) => { const packets = candidatePackets(c); return packets.map((p, i) => ({ id: packets.length > 1 ? c.id + "#" + (i + 1) : c.id, task: p.task, data: filterLoreProposal(p, session).data })); });
   const pendingProposalNote = "미적용 제안이다. 현재 원고와 구분하고, 새 수정안의 참조는 현재 원고 기준으로 작성하라.";
   const totalLore = (session.draft.globalLore ?? []).filter((entry) => !isLoreFolder(entry)).length;
   reference.lorebookSelection = { included: context.lorebook.length, total: totalLore, ...(context.lorebook.length < totalLore || task === 'lorebook' || task === 'workshop' ? { note: "현재 원고의 로어북은 체크한 항목만 제공했다. ref는 원본 인덱스이며 빠진 번호를 재정렬하거나 누락 항목을 추측해 수정·삭제하지 마라. 이전 대화에 남아 있는 자료는 현재 포함 상태를 의미하지 않는다." } : {}) };
@@ -330,13 +491,15 @@ export function composeMessages(session, task, request, prompt, options = {}) {
   return [system, { role: "user", content: fill(prompt.user) }];
 }
 export const CACHE_ACK = '{"ack":true}';
-const LORE_KEYS = ['comment', 'key', 'secondkey', 'content', 'insertorder', 'mode', 'alwaysActive', 'selective', 'useRegex', 'activationPercent'];
+const DESC_STR_FIELDS = ['personality', 'scenario', 'additionalText', 'systemPrompt', 'replaceGlobalNote', 'postHistoryInstructions', 'exampleMessage', 'creatorNotes', 'nickname', 'customModuleToggle'];
+const DESC_OPT_FIELDS = [...DESC_STR_FIELDS, 'tags', 'depth_prompt'];
+const LORE_KEYS = ['comment', 'key', 'secondkey', 'content', 'insertorder', 'mode', 'alwaysActive', 'selective', 'useRegex', 'activationPercent', 'caseSensitive'];
 const REGEX_KEYS = ['comment', 'in', 'out', 'flag', 'ableFlag', 'type'];
 function validateEntry(entry, type, isNew) {
   keys(entry, [], type === 'lore' ? LORE_KEYS : REGEX_KEYS);
   const strings = type === 'lore' ? ['comment', 'key', 'secondkey', 'content'] : ['comment', 'in', 'out', 'flag', 'type'];
   for (const k of strings) if (k in entry) str(entry[k], k);
-  for (const k of ['alwaysActive', 'selective', 'useRegex', 'ableFlag']) if (k in entry) assert(typeof entry[k] === 'boolean', k + ': 불리언이 필요합니다.');
+  for (const k of ['alwaysActive', 'selective', 'useRegex', 'ableFlag', 'caseSensitive']) if (k in entry) assert(typeof entry[k] === 'boolean', k + ': 불리언이 필요합니다.');
   if ('mode' in entry) assert(['multiple', 'constant', 'normal', 'child'].includes(entry.mode), '지원하지 않는 로어북 모드입니다.');
   if ('insertorder' in entry) assert(Number.isFinite(entry.insertorder), '삽입 순서가 올바르지 않습니다.');
   if ('activationPercent' in entry) assert(Number.isFinite(entry.activationPercent) && entry.activationPercent >= 0 && entry.activationPercent <= 100, '활성화 확률은 0~100입니다.');
@@ -431,11 +594,52 @@ export function materializeData(task, data, draft) {
     keys(data, ['reply', 'changes']); array(data.changes, '변경 묶음');
     return { ...data, changes: data.changes.map(change => { keys(change, ['task', 'data']); assert(change.task !== 'workshop', '설계 대화는 중첩할 수 없습니다.'); return { ...change, data: materializeData(change.task, change.data, draft) }; }) };
   }
-  if (['description', 'greeting'].includes(task)) {
-    keys(data, ['text']); return { text: resolveTextValue(draft[task === 'description' ? 'desc' : 'firstMessage'], data.text, task + '.text') };
+  if (task === 'description') {
+    keys(data, [], ['text', ...DESC_OPT_FIELDS]);
+    assert(Object.keys(data).length > 0, 'description 응답에 변경할 필드가 없습니다.');
+    const out = {};
+    if (Object.hasOwn(data, 'text')) out.text = resolveTextValue(draft.desc ?? '', data.text, 'description.text');
+    for (const key of DESC_STR_FIELDS) if (Object.hasOwn(data, key)) out[key] = resolveTextValue(draft[key] ?? '', data[key], 'description.' + key);
+    if (Object.hasOwn(data, 'tags')) out.tags = clone(data.tags);
+    if (Object.hasOwn(data, 'depth_prompt')) {
+      object(data.depth_prompt, 'depth_prompt');
+      keys(data.depth_prompt, [], ['depth', 'prompt', 'role']);
+      assert(Object.keys(data.depth_prompt).length > 0, 'depth_prompt 수정 필드가 없습니다.');
+      const dp = clone(data.depth_prompt);
+      if (Object.hasOwn(dp, 'prompt')) dp.prompt = resolveTextValue(draft.depth_prompt?.prompt ?? '', dp.prompt, 'description.depth_prompt.prompt');
+      out.depth_prompt = dp;
+    }
+    return out;
+  }
+  if (task === 'greeting') {
+    keys(data, [], ['text', 'alternateGreetings']);
+    assert(Object.hasOwn(data, 'text') || Object.hasOwn(data, 'alternateGreetings'), 'greeting 응답에 변경할 필드가 없습니다.');
+    const out = {};
+    if (Object.hasOwn(data, 'text')) out.text = resolveTextValue(draft.firstMessage ?? '', data.text, 'greeting.text');
+    if (Object.hasOwn(data, 'alternateGreetings')) {
+      object(data.alternateGreetings, 'alternateGreetings');
+      keys(data.alternateGreetings, ['upsert', 'remove']);
+      array(data.alternateGreetings.upsert, '대체 인사말 수정 목록');
+      array(data.alternateGreetings.remove, '대체 인사말 삭제 목록');
+      const alts = Array.isArray(draft.alternateGreetings) ? draft.alternateGreetings : [];
+      out.alternateGreetings = {
+        upsert: data.alternateGreetings.upsert.map((item) => {
+          keys(item, ['ref', 'text']);
+          let prior = '';
+          if (item.ref !== null) {
+            assert(typeof item.ref === 'string' && /^g(0|[1-9][0-9]*)$/.test(item.ref) && Number(item.ref.slice(1)) < alts.length, '존재하지 않는 대체 인사말 참조입니다: ' + item.ref);
+            prior = alts[Number(item.ref.slice(1))] ?? '';
+          }
+          return { ref: item.ref, text: resolveTextValue(prior, item.text, (item.ref ?? '새 대체 인사말') + '.text', item.ref !== null) };
+        }),
+        remove: clone(data.alternateGreetings.remove),
+      };
+    }
+    return out;
   }
   if (['lorebook', 'regex'].includes(task)) {
-    keys(data, ['upsert', 'remove']); return { ...data, upsert: materializeEntries(data.upsert, draft, task === 'lorebook' ? 'lore' : 'regex') };
+    keys(data, ['upsert', 'remove'], task === 'regex' ? ['backgroundHTML'] : []);
+    return { ...data, upsert: materializeEntries(data.upsert, draft, task === 'lorebook' ? 'lore' : 'regex'), ...(task === 'regex' && Object.hasOwn(data, 'backgroundHTML') ? { backgroundHTML: resolveTextValue(draft.backgroundHTML ?? '', data.backgroundHTML, 'regex.backgroundHTML') } : {}) };
   }
   if (task === 'lua') {
     keys(data, ['scripts', 'removeScripts', 'variables', 'removeVariables']);
@@ -470,8 +674,54 @@ function validateResolvedData(task, data, draft) {
     assert(!(seen.has('choiceGreeting') && ['lua', 'regex', 'greeting'].some(x => seen.has(x))), '시작 상황 묶음과 Lua·정규식·첫 메시지를 중복 제안할 수 없습니다.');
     return;
   }
-  if (['description', 'greeting'].includes(task)) { keys(data, ['text']); str(data.text, '본문'); return; }
-  if (['lorebook', 'regex'].includes(task)) { keys(data, ['upsert', 'remove']); updates(data.upsert, task === 'lorebook' ? 'globalLore' : 'customscript', task === 'lorebook' ? 'l' : 'r', draft, data.remove); return; }
+  if (task === 'description') {
+    keys(data, [], ['text', ...DESC_OPT_FIELDS]);
+    assert(Object.keys(data).length > 0, 'description 응답에 변경할 필드가 없습니다.');
+    if (Object.hasOwn(data, 'text')) str(data.text, '본문');
+    for (const key of DESC_STR_FIELDS) if (Object.hasOwn(data, key)) str(data[key], key);
+    if (Object.hasOwn(data, 'tags')) {
+      assert(Array.isArray(data.tags) && data.tags.length <= 200, 'tags는 200개 이하 문자열 배열이어야 합니다.');
+      for (const t of data.tags) str(t, 'tags');
+    }
+    if (Object.hasOwn(data, 'depth_prompt')) {
+      object(data.depth_prompt, 'depth_prompt');
+      keys(data.depth_prompt, [], ['depth', 'prompt', 'role']);
+      assert(Object.keys(data.depth_prompt).length > 0, 'depth_prompt 수정 필드가 없습니다.');
+      if (Object.hasOwn(data.depth_prompt, 'depth')) assert(Number.isInteger(data.depth_prompt.depth) && data.depth_prompt.depth >= 0 && data.depth_prompt.depth <= 100, 'depth_prompt.depth는 0~100 정수여야 합니다.');
+      if (Object.hasOwn(data.depth_prompt, 'prompt')) str(data.depth_prompt.prompt, 'depth_prompt.prompt');
+      if (Object.hasOwn(data.depth_prompt, 'role')) assert(['system', 'user', 'assistant'].includes(data.depth_prompt.role), 'depth_prompt.role은 system/user/assistant여야 합니다.');
+    }
+    return;
+  }
+  if (task === 'greeting') {
+    keys(data, [], ['text', 'alternateGreetings']);
+    assert(Object.hasOwn(data, 'text') || Object.hasOwn(data, 'alternateGreetings'), 'greeting 응답에 변경할 필드가 없습니다.');
+    if (Object.hasOwn(data, 'text')) str(data.text, '본문');
+    if (Object.hasOwn(data, 'alternateGreetings')) {
+      object(data.alternateGreetings, 'alternateGreetings');
+      keys(data.alternateGreetings, ['upsert', 'remove']);
+      const alts = Array.isArray(draft.alternateGreetings) ? draft.alternateGreetings : [];
+      const used = new Set();
+      const validRef = (ref) => typeof ref === 'string' && /^g(0|[1-9][0-9]*)$/.test(ref) && Number(ref.slice(1)) < alts.length;
+      for (const item of data.alternateGreetings.upsert) {
+        keys(item, ['ref', 'text']);
+        assert(item.ref === null || validRef(item.ref), '존재하지 않는 대체 인사말 참조입니다.');
+        if (item.ref !== null) { assert(!used.has(item.ref), '중복 대체 인사말 참조입니다.'); used.add(item.ref); }
+        str(item.text, '대체 인사말 본문');
+      }
+      for (const ref of data.alternateGreetings.remove) {
+        assert(validRef(ref) && !used.has(ref), '삭제할 대체 인사말 참조가 중복되거나 유효하지 않습니다.');
+        used.add(ref);
+      }
+    }
+    return;
+  }
+  if (['lorebook', 'regex'].includes(task)) {
+    keys(data, ['upsert', 'remove'], task === 'regex' ? ['backgroundHTML'] : []);
+    if (task === 'regex' && Object.hasOwn(data, 'backgroundHTML')) str(data.backgroundHTML, '백그라운드 임베딩');
+    updates(data.upsert, task === 'lorebook' ? 'globalLore' : 'customscript', task === 'lorebook' ? 'l' : 'r', draft, data.remove);
+    return;
+  }
   if (task === 'lua') { keys(data, ['scripts', 'removeScripts', 'variables', 'removeVariables']); scripts(data.scripts, data.removeScripts, draft); variables(data, draft); return; }
   if (task === 'choiceGreeting') {
     keys(data, ['text', 'choices', 'scripts', 'variables', 'regex']); str(data.text, '첫 메시지'); array(data.choices, '선택 상황');
@@ -628,9 +878,43 @@ function salvageData(task, data, missing) {
     });
     return { ...data, reply, changes };
   }
-  if (task === 'description' || task === 'greeting') {
-    const text = textFieldStatus(data.text, TASKS[task].label + ' 본문', missing);
-    return text === null ? null : { ...data, text };
+  if (task === 'description') {
+    const out = { ...data };
+    let kept = 0;
+    if (Object.hasOwn(out, 'text')) {
+      const text = textFieldStatus(out.text, '캐릭터 설명 본문', missing);
+      if (text === null) delete out.text; else { out.text = text; kept++; }
+    }
+    for (const key of DESC_STR_FIELDS) if (Object.hasOwn(out, key)) {
+      const val = textFieldStatus(out[key], key, missing);
+      if (val === null) delete out[key]; else { out[key] = val; kept++; }
+    }
+    if (Object.hasOwn(out, 'tags')) kept++;
+    if (Object.hasOwn(out, 'depth_prompt') && out.depth_prompt && typeof out.depth_prompt === 'object') {
+      const dp = { ...out.depth_prompt };
+      if (Object.hasOwn(dp, 'prompt')) {
+        const val = textFieldStatus(dp.prompt, 'depth_prompt.prompt', missing);
+        if (val === null) delete dp.prompt; else dp.prompt = val;
+      }
+      if (Object.keys(dp).length) { out.depth_prompt = dp; kept++; } else delete out.depth_prompt;
+    }
+    return kept ? out : null;
+  }
+  if (task === 'greeting') {
+    const out = { ...data };
+    let kept = 0;
+    if (Object.hasOwn(out, 'text')) {
+      const text = textFieldStatus(out.text, '첫 메시지 본문', missing);
+      if (text === null) delete out.text; else { out.text = text; kept++; }
+    }
+    if (Object.hasOwn(out, 'alternateGreetings') && out.alternateGreetings && typeof out.alternateGreetings === 'object') {
+      const rawUpsert = Array.isArray(out.alternateGreetings.upsert) ? out.alternateGreetings.upsert : [];
+      const upsert = salvageItems(rawUpsert, ['text'], ['text'], '대체 인사말', missing);
+      const remove = Array.isArray(out.alternateGreetings.remove) ? out.alternateGreetings.remove : [];
+      if (upsert.length || remove.length) { out.alternateGreetings = { upsert, remove }; kept++; }
+      else delete out.alternateGreetings;
+    }
+    return kept ? out : null;
   }
   if (task === 'lorebook') {
     const upsert = salvageItems(data.upsert, ['comment', 'key', 'secondkey', 'content'], ['key', 'content'], '로어북', missing);
@@ -638,7 +922,11 @@ function salvageData(task, data, missing) {
   }
   if (task === 'regex') {
     const upsert = salvageItems(data.upsert, ['comment', 'in', 'out'], ['in', 'out'], '정규식', missing);
-    return upsert.length || (Array.isArray(data.remove) && data.remove.length) ? { ...data, upsert } : null;
+    const hasBg = Object.hasOwn(data, 'backgroundHTML');
+    const bg = hasBg ? textFieldStatus(data.backgroundHTML, '백그라운드 임베딩', missing) : undefined;
+    const out = { ...data, upsert };
+    if (hasBg) { if (bg === null) delete out.backgroundHTML; else out.backgroundHTML = bg; }
+    return upsert.length || (Array.isArray(data.remove) && data.remove.length) || (bg !== undefined && bg !== null) ? out : null;
   }
   if (task === 'lua') {
     const scripts = salvageItems(data.scripts, ['comment', 'code'], ['comment', 'code'], 'Lua', missing);
@@ -786,6 +1074,11 @@ function normalizeDataDefaults(task, data, fixes) {
       if (!Object.hasOwn(data, 'remove')) { data.remove = []; added.push('remove'); }
       if (added.length) fixes.push(`누락된 빈 목록(${added.join('·')}) 보완`);
     }
+  } else if (task === 'greeting' && data.alternateGreetings && typeof data.alternateGreetings === 'object' && !Array.isArray(data.alternateGreetings)) {
+    const ag = data.alternateGreetings, added = [];
+    if (!Object.hasOwn(ag, 'upsert')) { ag.upsert = []; added.push('upsert'); }
+    if (!Object.hasOwn(ag, 'remove')) { ag.remove = []; added.push('remove'); }
+    if (added.length) fixes.push(`누락된 대체 인사말 빈 목록(${added.join('·')}) 보완`);
   } else if (task === 'lua') {
     if (['scripts', 'removeScripts', 'variables', 'removeVariables'].some((k) => Object.hasOwn(data, k))) {
       const added = [];
@@ -806,7 +1099,8 @@ function isBareTaskData(candidate, task) {
   if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
   if (['schemaVersion', 'task', 'data'].some((k) => Object.hasOwn(candidate, k))) return false;
   if (task === 'workshop') return Object.hasOwn(candidate, 'reply');
-  if (task === 'description' || task === 'greeting') return Object.hasOwn(candidate, 'text');
+  if (task === 'description') return ['text', ...DESC_OPT_FIELDS].some((k) => Object.hasOwn(candidate, k));
+  if (task === 'greeting') return Object.hasOwn(candidate, 'text') || Object.hasOwn(candidate, 'alternateGreetings');
   if (task === 'lorebook' || task === 'regex') return Object.hasOwn(candidate, 'upsert') || Object.hasOwn(candidate, 'remove');
   if (task === 'lua') return ['scripts', 'removeScripts', 'variables', 'removeVariables'].some((k) => Object.hasOwn(candidate, k));
   if (task === 'choiceGreeting') return ['text', 'choices', 'scripts'].every((k) => Object.hasOwn(candidate, k));
@@ -871,8 +1165,27 @@ export async function reviewPacket(packet, draft, choose) {
     if (task === 'workshop') {
       array(data.changes, '변경 묶음');
       for (const item of data.changes) { assert(item.task !== 'workshop', '중첩 작업은 허용되지 않습니다.'); await visit(item.task, item.data); }
-    } else if (['description', 'greeting', 'choiceGreeting'].includes(task)) {
-      data.text = await reviewTextValue(draft[task === 'description' ? 'desc' : 'firstMessage'], data.text, task + '.text', choose);
+    } else if (task === 'description') {
+      if (Object.hasOwn(data, 'text')) data.text = await reviewTextValue(draft.desc ?? '', data.text, 'description.text', choose);
+      for (const key of DESC_STR_FIELDS) if (Object.hasOwn(data, key)) data[key] = await reviewTextValue(draft[key] ?? '', data[key], 'description.' + key, choose);
+      if (Object.hasOwn(data, 'depth_prompt') && data.depth_prompt && Object.hasOwn(data.depth_prompt, 'prompt')) {
+        data.depth_prompt.prompt = await reviewTextValue(draft.depth_prompt?.prompt ?? '', data.depth_prompt.prompt, 'description.depth_prompt.prompt', choose);
+      }
+    } else if (task === 'greeting') {
+      if (Object.hasOwn(data, 'text')) data.text = await reviewTextValue(draft.firstMessage ?? '', data.text, 'greeting.text', choose);
+      if (Object.hasOwn(data, 'alternateGreetings') && Array.isArray(data.alternateGreetings.upsert)) {
+        const alts = Array.isArray(draft.alternateGreetings) ? draft.alternateGreetings : [];
+        for (const item of data.alternateGreetings.upsert) {
+          if (item.ref !== null && typeof item.ref === 'string' && /^g(0|[1-9][0-9]*)$/.test(item.ref)) {
+            const idx = Number(item.ref.slice(1));
+            if (idx < alts.length) item.text = await reviewTextValue(alts[idx] ?? '', item.text, item.ref + '.text', choose);
+          }
+        }
+      }
+    } else if (task === 'choiceGreeting') {
+      data.text = await reviewTextValue(draft.firstMessage ?? '', data.text, 'choiceGreeting.text', choose);
+    } else if (task === 'regex' && Object.hasOwn(data, 'backgroundHTML')) {
+      data.backgroundHTML = await reviewTextValue(draft.backgroundHTML ?? '', data.backgroundHTML, 'regex.backgroundHTML', choose);
     } else if (task === 'lorebook') {
       array(data.upsert, '로어북 수정');
       for (const item of data.upsert) {
@@ -889,7 +1202,7 @@ export async function reviewPacket(packet, draft, choose) {
 }
 
 export function parseResponse(raw, task, draft, review = false, options = {}) {
-  assert(typeof raw === 'string' && bytes(raw) <= 1048576, '응답이 없거나 1MiB 상한을 초과했습니다.');
+  assert(typeof raw === 'string' && bytes(raw) <= MAX_RESPONSE_BYTES, '응답이 없거나 4MiB 상한을 초과했습니다.');
   const salvage = options.salvage === true, lenient = salvage || options.lenient === true;
   const { text, blocks, unclosed } = extractBlocks(raw, { lenient: salvage });
   // The answer stops right after a block close (or after the JSON) while the JSON still points at a block that never came.
@@ -1038,10 +1351,19 @@ function applyVariables(text, changed, remove) {
   for (const [key, value] of Object.entries(changed)) if (!used.has(key)) lines.push(key + '=' + value);
   return lines.filter((l, i) => l || i !== 0).join('\n');
 }
+function mergeLoreEntry(baseItem, patch) {
+  if (!patch) return { ...baseItem };
+  const { caseSensitive, ...rest } = patch;
+  const merged = { ...baseItem, ...rest };
+  if (caseSensitive !== undefined) {
+    merged.extentions = { ...(baseItem?.extentions && typeof baseItem.extentions === 'object' ? clone(baseItem.extentions) : {}), risu_case_sensitive: Boolean(caseSensitive) };
+  }
+  return merged;
+}
 function applyUpdates(draft, field, list, remove, prefix) {
   const old = draft[field] ?? [], updatesByRef = new Map(list.filter(x => x.ref !== null).map(x => [x.ref, x.entry ?? x.rule]));
-  draft[field] = old.flatMap((item, i) => remove.includes(prefix + i) ? [] : [{ ...item, ...(updatesByRef.get(prefix + i) ?? {}) }]);
-  for (const item of list.filter(x => x.ref === null)) draft[field].push(field === 'globalLore' ? { key: '', secondkey: '', content: '', comment: '', mode: 'normal', insertorder: 100, alwaysActive: false, selective: false, ...item.entry } : { comment: '', flag: 'g', ableFlag: true, ...item.rule });
+  draft[field] = old.flatMap((item, i) => remove.includes(prefix + i) ? [] : [field === 'globalLore' ? mergeLoreEntry(item, updatesByRef.get(prefix + i)) : { ...item, ...(updatesByRef.get(prefix + i) ?? {}) }]);
+  for (const item of list.filter(x => x.ref === null)) draft[field].push(field === 'globalLore' ? mergeLoreEntry({ key: '', secondkey: '', content: '', comment: '', mode: 'normal', insertorder: 100, alwaysActive: false, selective: false }, item.entry) : { comment: '', flag: 'g', ableFlag: true, ...item.rule });
 }
 function applyScripts(draft, data, requested = data.scripts) {
   const entries = luaEntries(draft), map = new Map(entries.map(x => [x.ref, x]));
@@ -1067,9 +1389,27 @@ export function applyPacket(draft, packet) {
   const result = clone(draft), changes = packet.task === 'workshop' ? data.changes : [{ task: packet.task, data }];
   const originals = packet.task === 'workshop' ? packet.data.changes : [packet];
   for (const [index, { task, data }] of changes.entries()) {
-    if (task === 'description') result.desc = data.text;
-    else if (task === 'greeting') result.firstMessage = data.text;
-    else if (task === 'lorebook' || task === 'regex') applyUpdates(result, task === 'lorebook' ? 'globalLore' : 'customscript', data.upsert, data.remove, task === 'lorebook' ? 'l' : 'r');
+    if (task === 'description') {
+      if (Object.hasOwn(data, 'text')) result.desc = data.text;
+      for (const key of DESC_STR_FIELDS) if (Object.hasOwn(data, key)) result[key] = data[key];
+      if (Object.hasOwn(data, 'tags')) result.tags = clone(data.tags);
+      if (Object.hasOwn(data, 'depth_prompt')) {
+        result.depth_prompt = { ...(result.depth_prompt && typeof result.depth_prompt === 'object' ? result.depth_prompt : { depth: 0, prompt: '', role: 'system' }), ...clone(data.depth_prompt) };
+      }
+    } else if (task === 'greeting') {
+      if (Object.hasOwn(data, 'text')) result.firstMessage = data.text;
+      if (Object.hasOwn(data, 'alternateGreetings')) {
+        const old = Array.isArray(result.alternateGreetings) ? result.alternateGreetings : [];
+        const byRef = new Map(data.alternateGreetings.upsert.filter((x) => x.ref !== null).map((x) => [x.ref, x.text]));
+        const removed = new Set(data.alternateGreetings.remove);
+        const nextAlts = old.flatMap((item, i) => removed.has('g' + i) ? [] : [byRef.has('g' + i) ? byRef.get('g' + i) : item]);
+        for (const item of data.alternateGreetings.upsert.filter((x) => x.ref === null)) nextAlts.push(item.text);
+        result.alternateGreetings = nextAlts;
+      }
+    } else if (task === 'lorebook' || task === 'regex') {
+      applyUpdates(result, task === 'lorebook' ? 'globalLore' : 'customscript', data.upsert, data.remove, task === 'lorebook' ? 'l' : 'r');
+      if (task === 'regex' && Object.hasOwn(data, 'backgroundHTML')) result.backgroundHTML = data.backgroundHTML;
+    }
     else if (task === 'lua') applyScripts(result, data, originals[index].data.scripts);
     else if (task === 'choiceGreeting') { result.firstMessage = data.text; applyScripts(result, { ...data, removeScripts: [], removeVariables: [] }, originals[index].data.scripts); applyUpdates(result, 'customscript', data.regex, [], 'r'); }
   }
@@ -1110,7 +1450,7 @@ export function mergeCharacter(base, draft, fresh) {
     const unchangedOrder = before.filter(x => locate(after, x) >= 0).map(x => locate(after, x));
     if (unchangedOrder.some((x, i) => i && x < unchangedOrder[i - 1])) { conflicts.push(field + ': 순서 변경'); continue; }
     for (const e of edits.sort((a, b) => b.at - a.at)) e.item === null ? result.splice(e.at, 1) : result.splice(e.at, 1, clone(e.item));
-    result.push(...clone(unmatched)); merged[field] = result;
+    result.push(...clone(unmatched)); merged[field] = field === 'triggerscript' ? luaFirstTriggers(result) : result;
   }
   return { merged, conflicts: [...new Set(conflicts)], changed };
 }
@@ -1124,45 +1464,78 @@ export async function readTarget(api, targetId) {
   assert(fresh?.chaId === targetId && (!fresh.type || fresh.type === 'character'), '캐릭터 위치가 바뀌었습니다. 다시 저장해 주세요.');
   return { index, fresh };
 }
-export async function saveExisting(api, session, resolution = null) {
+export async function saveExisting(api, session, resolution = null, hostInfo = null) {
+  await ensureDbWritePermission(api, hostInfo);
   const { index, fresh } = await readTarget(api, session.targetId);
-  if (resolution) assert(resolution.current?.chaId === fresh.chaId && equal(editable(resolution.current), editable(fresh)), "비교 이후 리스 원본이 다시 바뀌었습니다. 저장하지 않았습니다. 다시 저장을 눌러 최신 내용을 비교하세요.");
-  const result = mergeCharacter(session.base, session.draft, fresh);
+  const hydratedFresh = hydrateMetaFields(fresh);
+  if (resolution) assert(
+    resolution.current?.chaId === fresh.chaId &&
+    equal(editable(resolution.current), editable(hydratedFresh)) &&
+    equal(resolution.current?.additionalData, fresh.additionalData),
+    "비교 이후 리스 원본이 다시 바뀌었습니다. 저장하지 않았습니다. 다시 저장을 눌러 최신 내용을 비교하세요."
+  );
+  const result = mergeCharacter(session.base, session.draft, hydratedFresh);
   if (result.conflicts.length) {
-    if (!resolution) return { ...result, current: fresh };
+    if (!resolution) return { ...result, current: hydratedFresh };
     const fields = conflictFields(result);
     assert(fields.length && result.conflicts.every((item) => fields.some((field) => item === field || item.startsWith(field + "[") || item.startsWith(field + ":"))), "알 수 없는 충돌 유형입니다. 저장을 중단했습니다.");
     for (const field of fields) {
       const choice = resolution.choices?.[field];
       assert(choice === "draft" || choice === "current", "충돌한 모든 영역에서 저장할 내용을 선택하세요.");
-      result.merged[field] = clone(choice === "draft" ? session.draft[field] : fresh[field]);
+      result.merged[field] = clone(choice === "draft" ? session.draft[field] : hydratedFresh[field]);
     }
     result.conflicts = [];
   }
   const last = await api.getCharacterFromIndex(index);
-  assert(last?.chaId === session.targetId && equal(editable(last), editable(fresh)), "저장 직전에 원본이 바뀌었습니다. 다시 저장해 주세요.");
-  for (const field of result.changed) last[field] = result.merged[field];
+  assert(
+    last?.chaId === session.targetId &&
+    equal(editable(last), editable(fresh)) &&
+    equal(last.additionalData, fresh.additionalData),
+    "저장 직전에 원본이 바뀌었습니다. 다시 저장해 주세요."
+  );
+  for (const field of result.changed) {
+    if (result.merged[field] === undefined) delete last[field];
+    else last[field] = result.merged[field];
+  }
+  // Synchronize host additionalData ONLY for explicitly changed metadata fields so unaffected native edits stay intact.
+  const metaChanged = ['creator', 'characterVersion', 'tags'].filter((f) => result.changed.includes(f));
+  if (metaChanged.length) {
+    const hydratedLast = hydrateMetaFields(last);
+    const nextAd = last.additionalData && typeof last.additionalData === 'object'
+      ? clone(last.additionalData)
+      : {
+        creator: hydratedLast.creator ?? '',
+        character_version: hydratedLast.characterVersion ?? '',
+        tag: Array.isArray(hydratedLast.tags) ? clone(hydratedLast.tags) : [],
+      };
+    if (result.changed.includes('creator')) nextAd.creator = result.merged.creator ?? '';
+    if (result.changed.includes('characterVersion')) nextAd.character_version = result.merged.characterVersion ?? '';
+    if (result.changed.includes('tags')) nextAd.tag = Array.isArray(result.merged.tags) ? clone(result.merged.tags) : [];
+    last.additionalData = nextAd;
+  }
   await api.setCharacterToIndex(index, last);
   const check2 = await readTarget(api, session.targetId);
-  assert(result.changed.every((f) => equal(check2.fresh[f], last[f])), "호스트 저장 결과가 예상과 다릅니다. 현재안을 유지했습니다.");
+  assert(result.changed.every((f) => equal(check2.fresh[f], last[f])) && (!metaChanged.length || equal(check2.fresh.additionalData, last.additionalData)), "호스트 저장 결과가 예상과 다릅니다. 현재안을 유지했습니다.");
   return { ...result, saved: check2.fresh };
 }
-export async function saveNew(api, session) {
-  const db = await api.getDatabase(['characters', 'characterOrder']); assert(db?.characters, '캐릭터 데이터 접근 권한이 필요합니다.');
-  const char = { ...blankCharacter(), ...clone(session.draft), chaId: uid(), chats: blankCharacter().chats, chatFolders: [], chatPage: 0 };
-  assert(char.name.trim(), '캐릭터 이름을 입력하세요.');
-  const characters = clone(db.characters);
-  if (Array.isArray(characters)) characters.push(char); else characters[char.chaId] = char;
-  const order = clone(db.characterOrder ?? []);
-  if (Array.isArray(order)) order.push(char.chaId);
-  await api.setDatabaseLite({ characters, ...(Array.isArray(order) ? { characterOrder: order } : {}) });
+export async function saveNew(api, session, hostInfo = null) {
+  const char = await saveNewCharacterToHost(api, () => {
+    const merged = { ...blankCharacter(), ...clone(session.draft), chaId: uid(), chats: blankCharacter().chats, chatFolders: [], chatPage: 0 };
+    merged.additionalData = {
+      ...(merged.additionalData && typeof merged.additionalData === 'object' ? merged.additionalData : {}),
+      creator: merged.creator ?? '',
+      character_version: merged.characterVersion ?? '',
+      tag: Array.isArray(merged.tags) ? clone(merged.tags) : [],
+    };
+    return merged;
+  }, hostInfo);
   const result = await readTarget(api, char.chaId);
   return result.fresh;
 }
 
-export async function responseText(result, job) {
+export async function responseText(result, job = {}) {
   assert(result !== null && result !== undefined, '모델 응답이 없습니다.');
-  if (typeof result === 'string') { assert(bytes(result) <= 1048576, '응답이 1MiB를 초과했습니다.'); return result; }
+  if (typeof result === 'string') { assert(bytes(result) <= MAX_RESPONSE_BYTES, '응답이 4MiB를 초과했습니다.'); return result; }
   assert(result.type !== 'fail', String(result.result ?? result.error ?? '모델 요청 실패'));
   if (typeof result.result === 'string') return responseText(result.result, job);
   const stream = result.result?.getReader ? result.result : result.getReader ? result : null;
@@ -1171,33 +1544,62 @@ export async function responseText(result, job) {
   let current = '', decoder = new TextDecoder(), cumulative = false, size = 0;
   // Size is tracked incrementally: re-encoding the whole text on every chunk made a long
   // streamed answer cost O(n²) after the model had already finished (the UI stayed "작업 중").
-  const limit = (count) => assert(count <= 1048576, '응답이 1MiB를 초과했습니다.');
+  const limit = (count) => assert(count <= MAX_RESPONSE_BYTES, '응답이 4MiB를 초과했습니다.');
   try {
     while (true) {
-      assert(!job.cancelled, '대기를 중단했습니다.');
+      assert(!job.cancelled, job.timedOut ? '요청 대기 시간이 초과되었습니다. 늦게 도착한 결과는 폐기합니다.' : '대기를 중단했습니다.');
       const { value, done } = await reader.read(); if (done) break;
-      if (typeof value === 'string') { current += value; size += bytes(value); }
-      else if (value instanceof Uint8Array) { const text = decoder.decode(value, { stream: true }); current += text; size += bytes(text); }
+      let progressed = false;
+      if (typeof value === 'string') { progressed = value.length > 0; current += value; size += bytes(value); }
+      else if (value instanceof Uint8Array) { const text = decoder.decode(value, { stream: true }); progressed = text.length > 0; current += text; size += bytes(text); }
       else if (value && typeof value === 'object' && typeof value['0'] === 'string') {
         // Cumulative chunks repeat the whole text; a UTF-8 string is never shorter than its length in bytes,
         // so bytes are only measured once the character count alone can exceed the limit.
-        current = value['0']; cumulative = true; size = current.length > 1048576 / 4 ? bytes(current) : current.length;
+        progressed = value['0'].length > current.length;
+        current = value['0']; cumulative = true; size = current.length > MAX_RESPONSE_BYTES / 4 ? bytes(current) : current.length;
       }
       else throw new Error('지원하지 않는 스트림 조각 형식입니다.');
+      if (progressed) job._touchActivity?.();
       limit(size);
     }
     if (!cumulative) { const tail = decoder.decode(); current += tail; size += bytes(tail); }
     limit(size);
+    limit(bytes(current));
     return current;
-  } finally { if (job.cancelled) reader.cancel().catch(() => {}); reader.releaseLock(); job.reader = null; }
+  } finally {
+    if (job.cancelled || size > MAX_RESPONSE_BYTES) reader.cancel().catch(() => {});
+    try { reader.releaseLock(); } catch {}
+    job.reader = null;
+  }
 }
-export async function callModel(api, messages, mode, timeoutSeconds, job) {
-  assert(['model', 'submodel'].includes(mode), '모델 선택이 올바르지 않습니다.');
-  let timer;
-  const stopped = new Promise((_, reject) => { job.stop = (message = '대기를 중단했습니다. 늦게 도착한 결과는 폐기합니다.') => { job.cancelled = true; job.reader?.cancel().catch(() => {}); reject(new Error(message)); }; timer = setTimeout(() => job.stop('요청 대기 시간이 초과되었습니다. 늦게 도착한 결과는 폐기합니다.'), timeoutSeconds * 1000); });
+export async function callModel(api, messages, mode, timeoutSeconds, job = {}) {
+  assert(['model', 'submodel', 'otherAx'].includes(mode), '모델 선택이 올바르지 않습니다.');
+  const idleMs = Math.max(10, Math.min(3600, Number(timeoutSeconds) || 900)) * 1000;
+  const hardMs = Math.max(idleMs * 4, 3600 * 1000);
+  let idleTimer, hardTimer;
+  const clearTimers = () => { clearTimeout(idleTimer); clearTimeout(hardTimer); idleTimer = null; hardTimer = null; };
+  const stopped = new Promise((_, reject) => {
+    job.stop = (message = '대기를 중단했습니다. 늦게 도착한 결과는 폐기합니다.', { userCancelled = true, timedOut = false } = {}) => {
+      if (job.cancelled) return;
+      job.cancelled = true;
+      job.userCancelled = Boolean(userCancelled);
+      job.timedOut = Boolean(timedOut);
+      clearTimers();
+      if (job.userCancelled) job.onUserCancel?.();
+      job.reader?.cancel().catch(() => {});
+      reject(new Error(message));
+    };
+    const armIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => job.stop('요청 대기 시간이 초과되었습니다. 늦게 도착한 결과는 폐기합니다.', { userCancelled: false, timedOut: true }), idleMs);
+    };
+    job._touchActivity = () => { if (!job.cancelled) armIdle(); };
+    armIdle();
+    hardTimer = setTimeout(() => job.stop('장시간 스트림 최대 허용 시간을 초과했습니다.', { userCancelled: false, timedOut: true }), hardMs);
+  });
   const work = Promise.resolve().then(() => api.runLLMModel({ messages, mode, allowPlugins: true })).then(r => responseText(r, job));
   work.catch(() => {});
-  try { return await Promise.race([work, stopped]); } finally { clearTimeout(timer); job.stop = null; }
+  try { return await Promise.race([work, stopped]); } finally { clearTimers(); job.stop = null; job._touchActivity = null; }
 }
 
 function expandReplacement(out, matcher, input, start, end, compiled) {
@@ -1310,7 +1712,7 @@ export function loreDescendants(list, index) {
 export function requestLorebook(session) {
   const included = loreSelection(session);
   // The folder key and the hidden flag are Risu bookkeeping the model must not echo back (they are not allowed fields).
-  return (session.draft.globalLore ?? []).flatMap((entry, i) => { if (!included[i] || isLoreFolder(entry)) return []; const { folder, enabled, ...rest } = entry; return [{ ref: "l" + i, entry: rest }]; });
+  return (session.draft.globalLore ?? []).flatMap((entry, i) => { if (!included[i] || isLoreFolder(entry)) return []; return [{ ref: "l" + i, entry: loreEntryForLlm(entry) }]; });
 }
 
 export function filterLoreProposal(packet, session) {
@@ -1341,13 +1743,56 @@ export function loreSelectionAfterPacket(session, packet) {
 }
 
 export function reconcileLoreSelection(session, nextEntries) {
-  const old = session.draft.globalLore ?? [], selection = loreSelection(session), used = new Set();
-  return nextEntries.map((entry) => {
-    const i = old.findIndex((prior, index) => !used.has(index) && (entry.id != null && prior.id === entry.id || equal(prior, entry)));
-    if (i < 0) return true;
-    used.add(i);
-    return selection[i];
-  });
+  const old = session.draft.globalLore ?? [], selection = loreSelection(session), usedOld = new Set();
+  const matched = nextEntries.map(() => -1);
+  // Pass 1: exact native ID or full object equality (preserves order/reorder semantics).
+  for (let ni = 0; ni < nextEntries.length; ni++) {
+    const entry = nextEntries[ni];
+    const oi = old.findIndex((prior, index) => !usedOld.has(index) && ((entry?.id != null && prior?.id === entry.id) || equal(prior, entry)));
+    if (oi >= 0) { matched[ni] = oi; usedOld.add(oi); }
+  }
+  const hasMismatchedId = (a, b) => a?.id != null && b?.id != null && a.id !== b.id;
+  const sigOf = (e) => {
+    if (isLoreFolder(e)) {
+      const comment = String(e?.comment ?? '').trim();
+      return comment ? 'folder:' + JSON.stringify([e?.folder ?? '', comment]) : null;
+    }
+    const comment = String(e?.comment ?? '').trim(), key = String(e?.key ?? '').trim();
+    if (comment || key) return 'entry:' + JSON.stringify([e?.mode ?? 'normal', comment, key]);
+    const content = String(e?.content ?? '');
+    return content ? 'entry-body:' + JSON.stringify([e?.mode ?? 'normal', content]) : null;
+  };
+  const oldSigIdx = new Map(), nextSigCount = new Map();
+  for (let oi = 0; oi < old.length; oi++) {
+    if (usedOld.has(oi)) continue;
+    const sig = sigOf(old[oi]);
+    if (sig) oldSigIdx.set(sig, oldSigIdx.has(sig) ? -1 : oi);
+  }
+  for (let ni = 0; ni < nextEntries.length; ni++) {
+    if (matched[ni] >= 0) continue;
+    const sig = sigOf(nextEntries[ni]);
+    if (sig) nextSigCount.set(sig, (nextSigCount.get(sig) ?? 0) + 1);
+  }
+  // Pass 2a: unique match for externally edited ID-less entries (folder-independent for non-folders, never entry<->folder).
+  for (let ni = 0; ni < nextEntries.length; ni++) {
+    if (matched[ni] >= 0) continue;
+    const sig = sigOf(nextEntries[ni]);
+    if (!sig || nextSigCount.get(sig) !== 1) continue;
+    const oi = oldSigIdx.get(sig);
+    if (oi >= 0 && !usedOld.has(oi) && isLoreFolder(old[oi]) === isLoreFolder(nextEntries[ni]) && !hasMismatchedId(old[oi], nextEntries[ni])) {
+      matched[ni] = oi;
+      usedOld.add(oi);
+    }
+  }
+  // Pass 2b: unambiguous same-index fallback (never entry<->folder; always guards excluded entries against silent re-inclusion).
+  for (let ni = 0; ni < nextEntries.length; ni++) {
+    if (matched[ni] >= 0 || ni >= old.length || usedOld.has(ni)) continue;
+    if (isLoreFolder(old[ni]) === isLoreFolder(nextEntries[ni]) && !hasMismatchedId(old[ni], nextEntries[ni]) && (old.length === nextEntries.length || selection[ni] === false)) {
+      matched[ni] = ni;
+      usedOld.add(ni);
+    }
+  }
+  return matched.map((oi) => oi >= 0 ? selection[oi] : true);
 }
 
 export const CHUNK_DEFAULT_TOKENS = 5000;
@@ -1382,13 +1827,13 @@ export function jsonContract(task, options = {}) {
     isWorkshop ? 'workshop의 대화 답변은 data.reply에만 넣고, 수정 요청이 없으면 data.changes는 []로 둔다. changes는 task/data 객체 목록이며 task는 중복 없이 최대 6개다. choiceGreeting과 lua/regex/greeting을 함께 넣지 마라.' : '',
   ].filter(Boolean).join('\n');
   const editFields = {
-    description: '적용 필드: description의 text.',
-    greeting: '적용 필드: greeting의 text.',
+    description: '적용 필드: text 및 선택 필드(personality·scenario·additionalText·systemPrompt·replaceGlobalNote·postHistoryInstructions·exampleMessage·creatorNotes·nickname·customModuleToggle·tags·depth_prompt). 변경한 필드만 보낸다.',
+    greeting: '적용 필드: text 및 선택 필드 alternateGreetings({upsert:[{ref:"g0"|null,text}],remove:["g0"]}).',
     lorebook: '적용 필드: lorebook entry의 comment·key·secondkey·content. 설정(type/mode/불리언/숫자)은 기존 값 형식을 따른다.',
-    regex: '적용 필드: regex rule의 comment·in·out. 설정(type/flag/ableFlag)은 기존 값 형식을 따른다.',
+    regex: '적용 필드: regex rule의 comment·in·out, 선택 필드 backgroundHTML. 설정(type/flag/ableFlag)은 기존 값 형식을 따른다.',
     lua: '적용 필드: Lua scripts의 comment·code, 기존 variables의 각 값.',
     choiceGreeting: '적용 필드: text, regex rule의 comment·in·out, Lua scripts의 comment·code, 기존 variables의 각 값. choices 안내는 일반 문자열이다.',
-    workshop: '적용 필드: description·greeting·choiceGreeting의 text, lorebook entry의 comment·key·secondkey·content, regex rule의 comment·in·out, Lua scripts의 comment·code, 기존 variables의 각 값. reply·choices 안내는 일반 문자열이고, 설정값은 기존 형식을 따른다.',
+    workshop: '적용 필드: description(text 및 선택 필드 personality·scenario·additionalText·systemPrompt·replaceGlobalNote·postHistoryInstructions·exampleMessage·creatorNotes·nickname·customModuleToggle·tags·depth_prompt), greeting(text 및 선택 필드 alternateGreetings({upsert:[{ref:"g0"|null,text}],remove:["g0"]})), choiceGreeting의 text, lorebook entry의 comment·key·secondkey·content(및 caseSensitive·activationPercent 등 허용 설정), regex rule의 comment·in·out 및 backgroundHTML, Lua scripts의 comment·code, 기존 variables의 각 값. reply·choices 안내는 일반 문자열이고, 설정값은 기존 형식을 따른다.',
   }[task] ?? '';
   const refEditRules = [
     hasRef ? '기존 항목은 원래 ref를 유지하고 변경할 필드만 넣으며, 생략한 항목·필드는 보존된다. 삭제 목록은 명시적으로 요청받은 ref만 포함하라.' : '',
@@ -1434,7 +1879,10 @@ export function compactLorePacket(packet, draft) {
     upsert: data.upsert.flatMap((item) => {
       if (item.ref === null) return [item];
       const prior = draft.globalLore[Number(item.ref.slice(1))];
-        const entry = Object.fromEntries(Object.entries(item.entry).filter(([key, value]) => !equal(prior[key], TEXT_ENTRY_FIELDS.lore.includes(key) ? resolveTextValue(prior[key], value, item.ref + '.' + key) : value)));
+        const entry = Object.fromEntries(Object.entries(item.entry).filter(([key, value]) => {
+          if (key === 'caseSensitive') return Boolean(prior.extentions?.risu_case_sensitive) !== Boolean(value);
+          return !equal(prior[key], TEXT_ENTRY_FIELDS.lore.includes(key) ? resolveTextValue(prior[key], value, item.ref + '.' + key) : value);
+        }));
       return Object.keys(entry).length ? [{ ref: item.ref, entry }] : [];
     }),
     remove: data.remove
@@ -1497,7 +1945,10 @@ export function proposalDiff(draft, packet) {
     items.forEach((item, i) => {
       const prior = referencedEntry(draft, field, item.ref, prefix), label = title + ' · ' + (item.ref ?? '새 항목');
       if (!prior) rows.push({ label, mode: 'add', before: undefined, after: ready[i][payload] });
-      else for (const key of Object.keys(item[payload])) add(label + ' · ' + key, prior[key], item[payload][key], ready[i][payload][key]);
+      else for (const key of Object.keys(item[payload])) {
+        const beforeVal = type === 'lore' && key === 'caseSensitive' ? Boolean(prior.extentions?.risu_case_sensitive) : prior[key];
+        add(label + ' · ' + key, beforeVal, item[payload][key], ready[i][payload][key]);
+      }
     });
     for (const ref of remove) rows.push({ label: title + ' · ' + ref, mode: 'remove', before: referencedEntry(draft, field, ref, prefix), after: undefined });
   };
@@ -1514,8 +1965,39 @@ export function proposalDiff(draft, packet) {
     for (const key of raw.removeVariables ?? []) rows.push({ label: '변수 · ' + key, mode: 'remove', before: prior[key], after: undefined });
   };
   const visit = (task, raw, ready) => {
-    if (task === 'description' || task === 'greeting') add(task === 'description' ? '캐릭터 설명' : '첫 메시지', draft[task === 'description' ? 'desc' : 'firstMessage'], raw.text, ready.text);
-    else if (task === 'lorebook' || task === 'regex') entries(raw.upsert, ready.upsert, task === 'lorebook' ? 'lore' : 'regex', raw.remove);
+    if (task === 'description') {
+      if (Object.hasOwn(raw, 'text')) add('캐릭터 설명', draft.desc, raw.text, ready.text);
+      for (const key of DESC_STR_FIELDS) if (Object.hasOwn(raw, key)) add(key, draft[key] ?? '', raw[key], ready[key]);
+      if (Object.hasOwn(raw, 'tags')) add('tags', draft.tags ?? [], raw.tags, ready.tags);
+      if (Object.hasOwn(raw, 'depth_prompt')) {
+        const curDp = draft.depth_prompt && typeof draft.depth_prompt === 'object' ? draft.depth_prompt : { depth: 0, prompt: '', role: 'system' };
+        const nextDp = { ...curDp, ...ready.depth_prompt };
+        if (Object.hasOwn(raw.depth_prompt, 'depth') && curDp.depth !== nextDp.depth) {
+          rows.push({ label: '깊이 프롬프트 · depth', mode: draft.depth_prompt === undefined ? 'add' : 'replace', before: curDp.depth, after: nextDp.depth });
+        }
+        if (Object.hasOwn(raw.depth_prompt, 'role') && curDp.role !== nextDp.role) {
+          rows.push({ label: '깊이 프롬프트 · role', mode: draft.depth_prompt === undefined ? 'add' : 'replace', before: curDp.role, after: nextDp.role });
+        }
+        if (Object.hasOwn(raw.depth_prompt, 'prompt')) {
+          add('깊이 프롬프트 · prompt', curDp.prompt ?? '', raw.depth_prompt.prompt, nextDp.prompt);
+        }
+      }
+    } else if (task === 'greeting') {
+      if (Object.hasOwn(raw, 'text')) add('첫 메시지', draft.firstMessage, raw.text, ready.text);
+      if (Object.hasOwn(raw, 'alternateGreetings')) {
+        const alts = Array.isArray(draft.alternateGreetings) ? draft.alternateGreetings : [];
+        raw.alternateGreetings.upsert.forEach((item, i) => {
+          const prior = item.ref === null ? undefined : alts[Number(item.ref.slice(1))];
+          const label = '대체 인사말 · ' + (item.ref ?? '새 항목');
+          if (prior === undefined) rows.push({ label, mode: 'add', before: undefined, after: ready.alternateGreetings.upsert[i].text });
+          else add(label, prior, item.text, ready.alternateGreetings.upsert[i].text);
+        });
+        for (const ref of raw.alternateGreetings.remove) rows.push({ label: '대체 인사말 · ' + ref, mode: 'remove', before: alts[Number(ref.slice(1))], after: undefined });
+      }
+    } else if (task === 'lorebook' || task === 'regex') {
+      entries(raw.upsert, ready.upsert, task === 'lorebook' ? 'lore' : 'regex', raw.remove);
+      if (task === 'regex' && Object.hasOwn(raw, 'backgroundHTML')) add('백그라운드 임베딩', draft.backgroundHTML ?? '', raw.backgroundHTML, ready.backgroundHTML);
+    }
     else if (task === 'lua') lua(raw, ready);
     else if (task === 'choiceGreeting') {
       add('시작 상황 · 첫 메시지', draft.firstMessage, raw.text, ready.text); lua(raw, ready); entries(raw.regex, ready.regex, 'regex');

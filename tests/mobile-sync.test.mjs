@@ -79,3 +79,52 @@ test('CHARX maps local CC asset paths, preserves types and rejects unreadable lo
  c.additionalAssets=[];c.ccAssets=[{type:'icon',name:'bad',uri:'local'}];await assert.rejects(exportCharx({readImage:async()=>null},c),/읽을 수 없습니다/);
  c.ccAssets[0].uri='';await assert.rejects(exportCharx({},c),/URI가 없습니다/);
 });
+
+test('CHARX round-trip preserves fullWordMatching, depth_prompt, canonical risuai.toggles, translatorNote, legacy fallback and clears stale keys',async()=>{
+ const c=blankCharacter();
+ c.loreSettings={scanDepth:4,tokenBudget:1234,recursiveScanning:true,fullWordMatching:true};
+ c.depth_prompt={depth:3,prompt:'[깊이 메모]',role:'system'};
+ c.customModuleToggle='mode=모드=select=A,B';
+ c.translatorNote='번역자 참고 메모';
+ const archive=await exportCharx({readImage:async()=>null},c);
+ const card=unpack(archive).card;
+ assert.equal(card.data.character_book.extensions.risu_fullWordMatching,true);
+ assert.deepEqual(card.data.extensions.depth_prompt,c.depth_prompt);
+ assert.equal(card.data.extensions.risuai.toggles,c.customModuleToggle,'canonical upstream key is risuai.toggles');
+ assert.equal(Object.hasOwn(card.data.extensions.risuai,'customModuleToggle'),false,'non-standard key must not be emitted');
+ assert.equal(card.data.extensions.risuai.translatorNote,c.translatorNote);
+ const imported=(await importCharx({saveAsset:async()=>''},archive)).character;
+ assert.equal(imported.loreSettings.fullWordMatching,true);
+ assert.deepEqual(imported.depth_prompt,c.depth_prompt);
+ assert.equal(imported.customModuleToggle,c.customModuleToggle);
+ assert.equal(imported.translatorNote,c.translatorNote);
+
+ // Clearing optional fields removes stale keys from exported card metadata.
+ const cleared=clone(c);
+ delete cleared.depth_prompt;
+ delete cleared.customModuleToggle;
+ delete cleared.translatorNote;
+ cleared.loreSettings={scanDepth:4,tokenBudget:1234};
+ const clearedArchive=await exportCharx({readImage:async()=>null},cleared,{card});
+ const clearedCard=unpack(clearedArchive).card;
+ assert.equal(Object.hasOwn(clearedCard.data.character_book.extensions,'risu_fullWordMatching'),false);
+ assert.equal(Object.hasOwn(clearedCard.data.extensions,'depth_prompt'),false);
+ assert.equal(Object.hasOwn(clearedCard.data.extensions.risuai,'toggles'),false);
+ assert.equal(Object.hasOwn(clearedCard.data.extensions.risuai,'customModuleToggle'),false);
+ assert.equal(Object.hasOwn(clearedCard.data.extensions.risuai,'translatorNote'),false);
+
+ // Legacy risuai.customModuleToggle fallback imports cleanly and re-exports as canonical risuai.toggles.
+ const {cardToCharacter}=await import('../src/charx.js');
+ const legacyCard=clone(clearedCard);
+ legacyCard.data.extensions.risuai.customModuleToggle='legacy=구토글=switch';
+ const legacyImported=cardToCharacter(legacyCard);
+ assert.equal(legacyImported.customModuleToggle,'legacy=구토글=switch');
+ const canonical=unpack(await exportCharx({readImage:async()=>null},legacyImported,{card:legacyCard})).card;
+ assert.equal(canonical.data.extensions.risuai.toggles,'legacy=구토글=switch');
+ assert.equal(Object.hasOwn(canonical.data.extensions.risuai,'customModuleToggle'),false);
+ delete legacyImported.customModuleToggle;
+ const reexported=await exportCharx({readImage:async()=>null},legacyImported,{card:canonical});
+ const reexportedCard=unpack(reexported).card;
+ assert.equal(Object.hasOwn(reexportedCard.data.extensions.risuai,'toggles'),false);
+ assert.equal((await importCharx({saveAsset:async()=>''},reexported)).character.customModuleToggle,undefined);
+});

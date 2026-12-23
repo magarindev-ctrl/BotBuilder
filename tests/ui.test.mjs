@@ -977,6 +977,631 @@ test('v1.2.6 UI regressions: workshop plain prose containing CSS rules or {hp: 1
   } finally { x.close(); }
 });
 
+test('Astra B1: host reorder save invalidates stale proposal and undo invalidates unrelated proposal despite revision reuse', async () => {
+  const { composeMessages, defaultPrompt } = await import('../src/core.js');
+  const x = await make();
+  try {
+    // 1) Undo invalidates unrelated proposal b even though revision resets, and composeMessages excludes it.
+    x.app.task = 'description';
+    x.app.s.draft.desc = 'orig';
+    x.app.s.requests.description = 'change a';
+    x.app.touch();
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: 'cand-a' } }) });
+    await x.app.sendRequest();
+    const candA = x.app.s.candidates[0];
+    x.app.s.requests.description = 'change b';
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: 'cand-b' } }) });
+    await x.app.sendRequest();
+    const candB = x.app.s.candidates[1];
+    assert.ok(x.app.candidateValid(candA) && x.app.candidateValid(candB));
+
+    await x.app.applyCandidate(candA);
+    x.app.undoApplied();
+    assert.equal(x.app.candidateValid(candA), true, 'undone candidate remains reviewable');
+    assert.equal(candB.invalidated, true, 'unrelated proposal must be invalidated on undo');
+    assert.equal(x.app.candidateValid(candB), false, 'revision reuse must never reactivate unrelated proposal');
+    const msgs = composeMessages(x.app.s, 'description', 'next', defaultPrompt('description'));
+    const joined = msgs.map(m => m.content).join('\n');
+    assert.doesNotMatch(joined, /cand-b/, 'invalidated proposal must not leak into composeMessages');
+    assert.match(joined, /cand-a/, 'valid undone proposal stays visible');
+
+    // 2) Host merge rebase during saveHost increments revision & draftGen and invalidates stale proposals.
+    const hostChar = { ...newSession().draft, chaId: 'c1', name: 'Hero', desc: 'base', personality: 'base-p' };
+    const loaded = { ...newSession(), targetId: 'c1', draft: { ...hostChar, desc: 'my-desc' }, base: editable(hostChar) };
+    await x.app.replaceSession(loaded);
+    x.app.task = 'description';
+    x.app.s.requests.description = 'make proposal';
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: 'stale-proposal' } }) });
+    await x.app.sendRequest();
+    const preSaveCand = x.app.s.candidates[0];
+    assert.equal(x.app.candidateValid(preSaveCand), true);
+    let current = { ...hostChar, personality: 'host-updated-p' };
+    x.app.api.getDatabase = async () => ({ characters: [{ chaId: 'other' }, current] });
+    x.app.api.getCharacterFromIndex = async (idx) => idx === 1 ? structuredClone(current) : { chaId: 'other' };
+    x.app.api.setCharacterToIndex = async (idx, next) => { assert.equal(idx, 1); current = structuredClone(next); };
+    x.app.confirm = async () => true;
+    await x.app.saveHost();
+    assert.equal(x.app.s.draft.personality, 'host-updated-p');
+    assert.equal(x.app.candidateValid(preSaveCand), false, 'host rebase must invalidate pre-save proposal');
+  } finally { x.close(); }
+});
+
+test('Astra M3: tail delete suspends linked candidate, restore brings it back, failed resend preserves state, commit clears suspended', async () => {
+  const x = await make();
+  try {
+    x.app.task = 'description';
+    x.app.s.draft.desc = '초안';
+    x.app.s.requests.description = '설명 수정 요청';
+    x.app.touch();
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: '수정된 설명' } }) });
+    await x.app.sendRequest();
+    const cand = x.app.s.candidates[0];
+    assert.equal(x.app.s.thread.length, 2);
+
+    // Delete assistant message -> linked candidate is suspended, hidden from pending list, stashed for restore.
+    x.app.deleteLastMessage();
+    assert.equal(x.app.s.thread.length, 1);
+    assert.equal(cand.suspended, true);
+    assert.equal(x.app.candidateValid(cand), false);
+    assert.equal(x.app.s.deletedTailStash.length, 1);
+    assert.ok(x.dom.window.document.querySelector('.recovery-bar'));
+
+    // Restore brings message and candidate back.
+    x.app.restoreLastDeleted();
+    assert.equal(x.app.s.thread.length, 2);
+    assert.equal(cand.suspended, undefined);
+    assert.equal(x.app.candidateValid(cand), true);
+
+    // Delete again and test failed resend preflight preserves thread, stash, and unrelated composer text.
+    x.app.deleteLastMessage();
+    x.app.s.requests.description = '작성 중이던 초안';
+    const origLimit = x.app.settings.maxInputChars;
+    x.app.settings.maxInputChars = 10;
+    await assert.rejects(() => x.app.resendLastUser(), /한도/);
+    assert.equal(x.app.s.thread.length, 1);
+    assert.equal(x.app.s.deletedTailStash.length, 1);
+    assert.equal(x.app.s.requests.description, '작성 중이던 초안');
+    x.app.settings.maxInputChars = origLimit;
+
+    // Commit permanently removes suspended candidates and clears stash.
+    await x.app.commitDeleted();
+    assert.equal(x.app.s.deletedTailStash.length, 0);
+    assert.equal(x.app.s.candidates.length, 0);
+  } finally { x.close(); }
+});
+
+test('v1.3.0 UI smoke: otherAx selector, health check repair/dialog, and cross-character porting dialog', async () => {
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+    const modelSel = doc.querySelector('select[aria-label="LLM 모델"]');
+    assert.ok([...modelSel.options].some(o => o.value === 'otherAx'));
+    modelSel.value = 'otherAx';
+    modelSel.dispatchEvent(new x.dom.window.Event('change'));
+    await wait();
+    assert.equal(x.app.settings.model, 'otherAx');
+
+    // Health check detects orphan lorebook and repairs safely.
+    x.app.s.draft.globalLore = [{ comment: '고아', key: 'k', content: 'c', folder: 'missing-folder' }];
+    x.app.touch();
+    const healthPromise = x.app.showHealthCheck();
+    await wait();
+    assert.match(doc.querySelector('.modal').textContent, /고아 로어북/);
+    button(x.dom, '고아 로어북 최상위 복구').click();
+    await healthPromise;
+    assert.equal(x.app.s.draft.globalLore[0].folder, undefined);
+
+    // Cross-character porting imports selected lorebook from another character.
+    const src = { ...newSession().draft, chaId: 'src-1', name: '원본봇', globalLore: [{ comment: '이식항목', key: 'port', content: '이식 본문', secondkey: '' }] };
+    x.app.api.getDatabase = async () => ({ characters: [src] });
+    const portPromise = x.app.showPortFromCharacter();
+    await wait();
+    button(x.dom, '원본봇').click();
+    await wait();
+    const portModal = doc.querySelector('.modal');
+    assert.match(portModal.textContent, /이식항목/);
+    const loreCheckbox = [...portModal.querySelectorAll('.port-list input[type=checkbox]')][0];
+    loreCheckbox.checked = true;
+    loreCheckbox.dispatchEvent(new x.dom.window.Event('change'));
+    button(x.dom, '선택 항목 가져오기').click();
+    await portPromise;
+    assert.ok(x.app.s.draft.globalLore.some(e => e.comment === '이식항목'));
+    assert.equal(x.app.s.loreIncluded.length, x.app.s.draft.globalLore.length);
+  } finally { x.close(); }
+});
+
+test('Astra B1: resend, edited resend, and failed retry transmit the intended text (never unrelated composer) and keep recovery state on preflight failure', async () => {
+  const x = await make();
+  try {
+    x.app.task = 'description';
+    x.app.s.draft.desc = 'orig';
+    x.app.s.requests.description = 'FIRST_MSG_MARK';
+    x.app.touch();
+    x.app.api.runLLMModel = async (opts) => {
+      x.calls.push(opts);
+      return { type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: 'first-resp' } }) };
+    };
+    await x.app.sendRequest();
+    assert.equal(x.app.s.thread.length, 2);
+
+    // Put an unrelated draft in composer, delete assistant reply, edit last user message, and resend.
+    x.app.s.requests.description = 'NOT_SENT_COMPOSER_MARK';
+    x.app.deleteLastMessage();
+    x.app.startEditLastUser();
+    const editBox = x.dom.window.document.querySelector('.user-edit-textarea');
+    editBox.value = 'ACTUAL_EDIT_MARK';
+    x.calls.length = 0;
+    await x.app.submitEditedLastUser();
+    assert.equal(x.calls.length, 1);
+    const editPayload = x.calls[0].messages.map(m => m.content).join('\n');
+    assert.match(editPayload, /ACTUAL_EDIT_MARK/);
+    assert.doesNotMatch(editPayload, /NOT_SENT_COMPOSER_MARK/);
+    assert.equal(x.app.s.requests.description, 'NOT_SENT_COMPOSER_MARK');
+
+    // Failed retry also sends the recorded user message, never the composer draft.
+    x.app.s.thread.push(
+      { id: 'u-retry', role: 'user', task: 'description', content: 'RETRY_USER_MARK' },
+      { id: 'err-1', role: 'assistant', task: 'description', content: '실패', error: true },
+    );
+    x.calls.length = 0;
+    await x.app.retryFailedLast();
+    const retryPayload = x.calls[0].messages.map(m => m.content).join('\n');
+    assert.match(retryPayload, /RETRY_USER_MARK/);
+    assert.doesNotMatch(retryPayload, /NOT_SENT_COMPOSER_MARK/);
+
+    // Oversized unrelated composer draft must NOT cause resend preflight failure or clear thread/stash.
+    x.app.deleteLastMessage();
+    x.app.s.requests.description = 'X'.repeat(50000);
+    const origLimit = x.app.settings.maxInputChars;
+    x.app.settings.maxInputChars = 30000;
+    x.calls.length = 0;
+    await x.app.resendLastUser();
+    assert.equal(x.calls.length, 1);
+    assert.doesNotMatch(x.calls[0].messages.map(m => m.content).join('\n'), /XXXXX/);
+    x.app.settings.maxInputChars = origLimit;
+
+    // Real preflight failure on resend itself preserves thread and recovery stash intact.
+    x.app.deleteLastMessage();
+    const beforeLen = x.app.s.thread.length;
+    const beforeStash = x.app.s.deletedTailStash.length;
+    x.app.settings.maxInputChars = 10;
+    await assert.rejects(() => x.app.resendLastUser(), /한도/);
+    assert.equal(x.app.s.thread.length, beforeLen);
+    assert.equal(x.app.s.deletedTailStash.length, beforeStash);
+  } finally { x.close(); }
+});
+
+test('Astra M1 & M9: concurrent host edit is preserved across saves and first save rebinds compatible proposals', async () => {
+  const { composeMessages, defaultPrompt } = await import('../src/core.js');
+  const x = await make();
+  try {
+    // M9: first registration of new manuscript rebinds compatible targetId=null proposal to new chaId.
+    x.app.task = 'description';
+    x.app.s.draft.desc = 'new-bot-desc';
+    x.app.s.requests.description = 'proposal';
+    x.app.touch();
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: 'PROPOSAL_REBOUND' } }) });
+    await x.app.sendRequest();
+    const cand = x.app.s.candidates[0];
+    assert.equal(cand.targetId, null);
+    let stored = [];
+    x.app.api.getDatabase = async () => ({ characters: stored });
+    x.app.api.setDatabaseLite = async (db) => { stored = structuredClone(db.characters); };
+    x.app.api.setDatabase = async (db) => { stored = structuredClone(db.characters); };
+    x.app.api.getCharacterFromIndex = async (i) => structuredClone(stored[i]);
+    x.app.api.setCharacterToIndex = async (i, c) => { stored[i] = structuredClone(c); };
+    x.app.confirm = async () => true;
+    await x.app.saveHost();
+    assert.equal(x.app.s.targetId, cand.targetId);
+    assert.equal(x.app.candidateValid(cand), true);
+    assert.match(composeMessages(x.app.s, 'description', 'next', defaultPrompt('description')).map(m => m.content).join('\n'), /PROPOSAL_REBOUND/);
+
+    // M1: concurrent host edit while save is in flight is preserved on the next save.
+    let resolveWrite;
+    const hostChar = { ...newSession().draft, chaId: 'c-m1', name: 'Hero', desc: 'd0', personality: 'host0' };
+    stored = [{ ...structuredClone(hostChar), personality: 'host1' }];
+    const loaded = { ...newSession(), targetId: 'c-m1', draft: { ...hostChar, desc: 'd1' }, base: editable(hostChar) };
+    await x.app.replaceSession(loaded);
+    x.app.api.getCharacterFromIndex = async (i) => structuredClone(stored[i]);
+    x.app.api.setCharacterToIndex = async (i, next) => new Promise((resolve) => {
+      resolveWrite = () => { stored[i] = structuredClone(next); resolve(); };
+    });
+    const firstSave = x.app.saveHost();
+    await wait();
+    x.app.setField('scenario', 'user-concurrent-scenario');
+    resolveWrite();
+    await firstSave;
+    assert.equal(x.app.s.draft.personality, 'host1');
+    assert.equal(x.app.s.draft.scenario, 'user-concurrent-scenario');
+    // Second save must NOT overwrite host1 back to host0.
+    x.app.api.setCharacterToIndex = async (i, next) => { stored[i] = structuredClone(next); };
+    await x.app.saveHost();
+    assert.equal(stored[0].personality, 'host1');
+    assert.equal(stored[0].scenario, 'user-concurrent-scenario');
+  } finally { x.close(); }
+});
+
+test('Astra M2 & M8: scoped regex rejects backgroundHTML and confirmed retry preserves attached files', async () => {
+  const x = await make();
+  try {
+    // M2: scoped regex request rejects global backgroundHTML change.
+    x.app.task = 'regex';
+    x.app.scopeOnly = true;
+    x.app.s.draft.customscript = [{ comment: 'R1', in: 'a', out: 'b', type: 'editdisplay', flag: 'g', ableFlag: true }];
+    x.app.s.selected.regex = 0;
+    x.app.s.requests.regex = 'R1 수정';
+    x.app.touch();
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'regex', data: { upsert: [], remove: [], backgroundHTML: '<style>.hack{}</style>' } }) });
+    await x.app.sendRequest();
+    assert.equal(x.app.s.candidates.length, 0);
+    assert.match(x.app.s.thread.at(-1).content, /backgroundHTML/);
+
+    // M8: confirmed retry after truncated response keeps attached files in retry call.
+    x.app.task = 'description';
+    x.app.scopeOnly = false;
+    x.app.s.requests.description = '파일 참고해서 설명';
+    x.app.s.requestFiles = { description: [{ id: 'f1', name: 'notes.md', ext: '.md', mime: 'text/markdown', size: 20, lines: 1, content: 'ATTACHED_FILE_M8' }] };
+    x.calls.length = 0;
+    const replies = [
+      '{"schemaVersion":2,"task":"description","data":{"text":"잘림',
+      JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: '완성 설명' } }),
+    ];
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: replies.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 2);
+    assert.match(x.calls[0].messages.map(m => m.content).join('\n'), /ATTACHED_FILE_M8/);
+    assert.match(x.calls[1].messages.map(m => m.content).join('\n'), /ATTACHED_FILE_M8/);
+  } finally { x.close(); }
+});
+
+test('Astra M4, N1, N5, N7, N8: autoCompact opt-in/limit, no null text nodes, destroy stops compaction, health check appends, audio gated', async () => {
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+    // M4: autoCompact defaults to false.
+    assert.equal(x.app.settings.autoCompact, false);
+
+    // N1: no literal "null" text nodes inside .conversation or .jobbar.
+    const textNodes = (root) => {
+      const w = doc.createTreeWalker(root, x.dom.window.NodeFilter.SHOW_TEXT);
+      const out = [];
+      let n;
+      while ((n = w.nextNode())) if (n.nodeValue === 'null') out.push(n);
+      return out;
+    };
+    assert.deepEqual(textNodes(doc.querySelector('.conversation')), []);
+    x.app.job = { label: '테스트', start: Date.now() };
+    x.app.jobStatus();
+    assert.deepEqual(textNodes(x.app.jobEl), []);
+    x.app.job = null;
+    x.app.jobStatus();
+
+    // N8: sending with notifications disabled never allocates AudioContext.
+    let audioAlloc = 0;
+    x.dom.window.AudioContext = class { constructor() { audioAlloc++; } close() {} };
+    doc.querySelector('[data-action="send-request"]').dispatchEvent(new x.dom.window.Event('pointerdown'));
+    assert.equal(audioAlloc, 0);
+
+    // N7: health check 'ask' appends to nonempty workshop request instead of overwriting.
+    x.app.s.requests.workshop = 'EXISTING_WORKSHOP_DRAFT';
+    x.app.s.draft.globalLore = [{ key: '', content: 'x' }];
+    const hp = x.app.showHealthCheck();
+    await wait();
+    button(x.dom, '설계 대화에 수정 요청 보내기').click();
+    await hp;
+    assert.match(x.app.s.requests.workshop, /^EXISTING_WORKSHOP_DRAFT\n\n/);
+
+    // M4: previewRequest discloses auto-compaction when enabled, and compactThread enforces maxInputChars.
+    x.app.settings.autoCompact = true;
+    x.app.settings.compactThresholdChars = 100;
+    x.app.settings.maxInputChars = 12000;
+    x.app.s.thread = Array.from({ length: 8 }, (_, i) => ({ id: 't' + i, role: i % 2 ? 'assistant' : 'user', content: '가'.repeat(3000) }));
+    const prev = x.app.previewRequest('workshop');
+    assert.ok(prev.notes.some(n => /자동 요약 활성/.test(n)));
+    x.calls.length = 0;
+    const { compactThread } = await import('../src/compaction.js');
+    const cRes = await compactThread({
+      api: x.app.api,
+      callModelFn: async (_api, msgs) => { x.calls.push(msgs); return '요약됨'; },
+      thread: x.app.s.thread,
+      keepRecent: 2,
+      maxInputChars: 2000,
+    });
+    assert.equal(cRes.ok, true);
+    if (x.calls.length) {
+      const sentLen = x.calls[0].reduce((n, m) => n + m.content.length, 0);
+      assert.ok(sentLen <= 2000);
+    } else assert.equal(cRes.usedFallback, true);
+
+    // N5: destroy() during auto-compaction cancels before main model call can dispatch.
+    x.app.s.requests.workshop = '요약 후 메인 요청';
+    x.app.s.thread = Array.from({ length: 8 }, (_, i) => ({ id: 'd' + i, role: i % 2 ? 'assistant' : 'user', content: '나'.repeat(400) }));
+    x.app.settings.compactThresholdChars = 100;
+    x.app.settings.maxInputChars = 100000;
+    let finishCompact;
+    x.calls.length = 0;
+    x.app.api.runLLMModel = async (opts) => {
+      x.calls.push(opts);
+      if (x.calls.length === 1) return new Promise((resolve) => { finishCompact = () => resolve({ type: 'success', result: '요약 결과' }); });
+      return { type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'workshop', data: { reply: 'BAD_MAIN_CALL', changes: [] } }) };
+    };
+    const sending = x.app.sendRequest();
+    await wait();
+    assert.equal(x.calls.length, 1);
+    x.app.destroy();
+    finishCompact?.();
+    await sending;
+    assert.equal(x.calls.length, 1, 'destroy() during compaction must never dispatch main model call');
+  } finally { x.close(); }
+});
+
+test('Astra M1 & M9 follow-up: host-deleted FIELDS stay deleted across saves and recoverable proposals stay valid across first save', async () => {
+  const x = await make();
+  try {
+    // M1: host deletions of non-OPTIONAL FIELDS (image, replaceGlobalNote) survive both ordinary and concurrent-edit saves.
+    const hostChar = { ...newSession().draft, chaId: 'c-del', name: 'Hero', desc: 'd0', image: 'old-img.png', replaceGlobalNote: 'old-note' };
+    const afterHostDelete = structuredClone(hostChar);
+    delete afterHostDelete.image;
+    delete afterHostDelete.replaceGlobalNote;
+    let stored = [structuredClone(afterHostDelete)];
+    let resolveWrite;
+    const loaded = { ...newSession(), targetId: 'c-del', draft: { ...structuredClone(hostChar), desc: 'd1' }, base: editable(hostChar) };
+    await x.app.replaceSession(loaded);
+    x.app.api.getDatabase = async () => ({ characters: stored });
+    x.app.api.getCharacterFromIndex = async (i) => structuredClone(stored[i]);
+    x.app.api.setCharacterToIndex = async (i, next) => new Promise((resolve) => {
+      resolveWrite = () => { stored[i] = structuredClone(next); resolve(); };
+    });
+    x.app.confirm = async () => true;
+    const p1 = x.app.saveHost();
+    await wait();
+    x.app.setField('scenario', 'concurrent-edit');
+    resolveWrite();
+    await p1;
+    assert.equal(Object.hasOwn(x.app.s.draft, 'image'), false);
+    assert.equal(Object.hasOwn(x.app.s.draft, 'replaceGlobalNote'), false);
+    x.app.api.setCharacterToIndex = async (i, next) => { stored[i] = structuredClone(next); };
+    await x.app.saveHost();
+    assert.equal(Object.hasOwn(stored[0], 'image'), false);
+    assert.equal(Object.hasOwn(stored[0], 'replaceGlobalNote'), false);
+
+    // Ordinary (non-concurrent) save also clears host-deleted fields.
+    const hostChar2 = { ...newSession().draft, chaId: 'c-del2', name: 'Hero2', desc: 'd0', image: 'img2.png', replaceGlobalNote: 'note2' };
+    const del2 = structuredClone(hostChar2);
+    delete del2.image;
+    delete del2.replaceGlobalNote;
+    stored = [structuredClone(del2)];
+    await x.app.replaceSession({ ...newSession(), targetId: 'c-del2', draft: { ...structuredClone(hostChar2), desc: 'd1' }, base: editable(hostChar2) });
+    await x.app.saveHost();
+    assert.equal(Object.hasOwn(x.app.s.draft, 'image'), false);
+    assert.equal(Object.hasOwn(x.app.s.draft, 'replaceGlobalNote'), false);
+
+    // M9 (a): temporarily deleted (suspended) proposal remains valid when restored after first registration.
+    await x.app.replaceSession(newSession());
+    x.app.task = 'description';
+    x.app.s.draft.desc = 'orig';
+    x.app.s.requests.description = 'p1';
+    x.app.touch();
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: 'cand-susp' } }) });
+    await x.app.sendRequest();
+    const suspCand = x.app.s.candidates[0];
+    x.app.deleteLastMessage();
+    assert.equal(suspCand.suspended, true);
+    stored = [];
+    x.app.api.setDatabaseLite = async (db) => { stored = structuredClone(db.characters); };
+    x.app.api.setDatabase = async (db) => { stored = structuredClone(db.characters); };
+    await x.app.saveHost();
+    assert.equal(suspCand.targetId, x.app.s.targetId);
+    x.app.restoreLastDeleted();
+    assert.equal(x.app.candidateValid(suspCand), true);
+
+    // M9 (b): applied proposal with active undo remains valid when undone after first registration.
+    await x.app.replaceSession(newSession());
+    x.app.task = 'description';
+    x.app.s.draft.desc = 'before-apply';
+    x.app.s.requests.description = 'p2';
+    x.app.touch();
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: JSON.stringify({ schemaVersion: 2, task: 'description', data: { text: 'after-apply' } }) });
+    await x.app.sendRequest();
+    const undoCand = x.app.s.candidates[0];
+    await x.app.applyCandidate(undoCand);
+    stored = [];
+    await x.app.saveHost();
+    assert.equal(undoCand.targetId, x.app.s.targetId);
+    x.app.undoApplied();
+    assert.equal(x.app.candidateValid(undoCand), true);
+  } finally { x.close(); }
+});
+
+test('v1.3.0 expansion UI: retained features intact, budget card, local CBS preview, simulator, lore controls, emotions, and pre-export gate', async () => {
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+    // Retained features: autoCompact setting, notification setting, bias editor, postHistoryInstructions, host CBS preview.
+    x.app.s.tab = 'description';
+    x.app.render();
+    assert.match(doc.body.textContent, /postHistoryInstructions/);
+    assert.match(doc.body.textContent, /로짓 바이어스/);
+    assert.ok([...doc.querySelectorAll('select')].some((el) => el.getAttribute('aria-label') === '깊이 프롬프트 역할'));
+
+    // Overview budget card
+    x.app.s.tab = 'overview';
+    x.app.render();
+    assert.ok(doc.querySelector('.budget-card'));
+
+    // Greeting has BOTH local draft CBS preview AND preserved host CBS preview.
+    x.app.s.tab = 'greeting';
+    x.app.s.draft.name = '유나';
+    x.app.s.draft.firstMessage = '{{char}}: 안녕 {{getvar::m}}';
+    x.app.s.draft.defaultVariables = 'm=반가워';
+    x.app.render();
+    assert.match(doc.body.textContent, /원고 기준 로컬 CBS 미리보기/);
+    assert.match(doc.body.textContent, /호스트 CBS 텍스트 미리보기/);
+    doc.querySelector('[data-action="local-cbs-preview"]').click();
+    await wait();
+    assert.match(doc.querySelector('.cbs-local-box pre').textContent, /유나: 안녕 반가워/);
+
+    // Lorebook has activationPercent, case_sensitive, budget card, and simulator modal.
+    x.app.s.tab = 'lorebook';
+    x.app.s.draft.globalLore = [{ comment: '항구', key: '항구', content: '달빛 항구', insertorder: 100, mode: 'normal', alwaysActive: false, selective: false }];
+    x.app.render();
+    assert.match(doc.body.textContent, /발동 확률/);
+    assert.match(doc.body.textContent, /대소문자 구분/);
+    assert.ok(doc.querySelector('[data-action="lore-simulator"]'));
+    const sim = x.app.showLoreSimulator();
+    await wait();
+    assert.match(doc.querySelector('.modal').textContent, /로어북 활성화 시뮬레이터/);
+    [...doc.querySelectorAll('.modal .modalfoot button')].find((b) => b.textContent === '닫기').click();
+    await sim;
+
+    // Lua tab shows read-only lowLevelAccess status pill.
+    x.app.s.tab = 'lua';
+    x.app.render();
+    assert.equal(doc.querySelector('.badge-lowlevel').dataset.lowlevel, 'false');
+
+    // Assets tab shows viewScreen select and emotionImages controls.
+    x.app.s.tab = 'assets';
+    x.app.s.draft.emotionImages = [['happy', 'emo/happy.png']];
+    x.app.render();
+    assert.ok(doc.querySelector('select[aria-label="화면 표시 모드"]'));
+    assert.ok(doc.querySelector('[data-emotion-row]'));
+
+    // Pre-export gate blocks empty emotion path before downloading.
+    x.app.s.draft.emotionImages = [['broken', '']];
+    const blocked = x.app.confirmPreExport(x.app.s.draft, x.app.s.cardMeta, 'charx');
+    await wait();
+    assert.match(doc.querySelector('.modal').textContent, /내보내기 차단/);
+    [...doc.querySelectorAll('.modal .modalfoot button')].find((b) => b.textContent === '닫기').click();
+    assert.equal(await blocked, false);
+  } finally { x.close(); }
+});
+
+test('Astra Phase 2 audit UI fixes: chooseCardOrModule completes all formats & cancels cleanly (B1/M2/M3), hydrated save stays intact (M1), asset renames stay editable/deletable (M7), zero budget refreshes live (N5)', async () => {
+  const { exportJsonCard, exportPngCard, exportRisumModule } = await import('../src/card-io.js');
+  const { exportCharx } = await import('../src/charx.js');
+  const { blankCharacter, clone, sessionFromCharacter } = await import('../src/core.js');
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+    let savedAssets = 0;
+    const samplePng = Uint8Array.from([
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+      8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99, 0, 1, 0,
+      0, 5, 0, 1, 13, 10, 45, 180, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ]);
+    x.app.api.saveAsset = async () => { savedAssets++; return 'asset-' + savedAssets; };
+    x.app.api.readImage = async () => samplePng;
+    x.app.confirm = async () => true;
+
+    const orig = blankCharacter();
+    orig.name = '모듈봇';
+    orig.additionalAssets = [['logo', 'p1', 'png']];
+    orig.triggerscript = [
+      { comment: 'cond', type: 'manual', conditions: [{ type: 'var', var: 'k', value: '1', operator: '=' }], effect: [{ type: 'triggerlua', code: '-- c' }] },
+      { comment: 'act', type: 'start', conditions: [], effect: [{ type: 'setvar', var: 'n', value: '1' }] },
+    ];
+    const jsonBytes = exportJsonCard(orig);
+    const pngBytes = (await exportPngCard({}, orig)).bytes;
+    const charxBytes = await exportCharx(x.app.api, orig);
+    const risumBytes = await exportRisumModule(x.app.api, orig);
+
+    // B1: .json, .png, .charx, .risum (new) all succeed without self-blocking on ioBusy.
+    for (const [name, bytes] of [['c.json', jsonBytes], ['c.png', pngBytes], ['c.charx', charxBytes], ['c.risum', risumBytes]]) {
+      x.app.file = async () => ({ name, size: bytes.length, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+      x.app.dialog = async () => 'new';
+      savedAssets = 0;
+      await x.app.chooseCardOrModule();
+      assert.equal(x.app.s.draft.name, name === 'c.risum' ? '모듈봇 Module' : '모듈봇');
+    }
+
+    // M3: Cancelling .risum performs ZERO saveAsset writes.
+    x.app.file = async () => ({ name: 'cancel.risum', size: risumBytes.length, arrayBuffer: async () => risumBytes.buffer.slice(risumBytes.byteOffset, risumBytes.byteOffset + risumBytes.byteLength) });
+    x.app.dialog = async () => null;
+    savedAssets = 0;
+    await x.app.chooseCardOrModule();
+    assert.equal(savedAssets, 0);
+
+    // M2: Merging .risum preserves conditional Lua and non-Lua triggers + undo works.
+    x.app.s.draft = blankCharacter();
+    x.app.s.draft.name = '대상';
+    x.app.dialog = async () => 'merge';
+    await x.app.chooseCardOrModule();
+    assert.equal(x.app.s.draft.triggerscript.length, 2);
+    assert.equal(x.app.s.draft.triggerscript.find((t) => t.comment === 'cond').conditions.length, 1);
+    assert.ok(x.app.s.draft.triggerscript.some((t) => t.comment === 'act' && t.effect[0].type === 'setvar'));
+    x.app.undoApplied();
+    assert.equal(x.app.s.draft.triggerscript.length, 0);
+
+    // M1: Unrelated desc save keeps hydrated additionalData values in active draft.
+    let hostChar = { ...blankCharacter(), chaId: 'h1', creator: '', characterVersion: '1.0', tags: [], additionalData: { creator: 'Alice', character_version: '2.0', tag: ['RPG'] } };
+    x.app.api.getDatabase = async () => ({ characters: [hostChar] });
+    x.app.api.getCharacterFromIndex = async () => clone(hostChar);
+    x.app.api.setCharacterToIndex = async (_, next) => { hostChar = clone(next); };
+    await x.app.replaceSession(sessionFromCharacter(hostChar));
+    x.app.setField('desc', 'updated desc');
+    await x.app.saveHost();
+    assert.equal(x.app.s.draft.creator, 'Alice');
+    assert.equal(x.app.s.draft.characterVersion, '2.0');
+    assert.deepEqual(x.app.s.draft.tags, ['RPG']);
+
+    // M10: Duplicate-only .risum merge performs 0 saveAsset writes and keeps active editor connected to draft.
+    x.app.s.tab = 'lorebook';
+    x.app.s.draft = blankCharacter();
+    x.app.s.draft.additionalAssets = [['badge', 'orig-file', 'png']];
+    x.app.s.draft.globalLore = [{ key: 'test', comment: 'one', content: 'prior text' }];
+    const dupMod = await exportRisumModule(x.app.api, x.app.s.draft);
+    x.app.file = async () => ({ name: 'dup.risum', size: dupMod.length, arrayBuffer: async () => dupMod.buffer.slice(dupMod.byteOffset, dupMod.byteOffset + dupMod.byteLength) });
+    x.app.dialog = async () => 'merge';
+    x.app.render();
+    const oldDraftRef = x.app.s.draft;
+    savedAssets = 0;
+    await x.app.chooseCardOrModule();
+    assert.equal(savedAssets, 0);
+    assert.equal(x.app.s.draft, oldDraftRef);
+    const bodyEl = doc.querySelector('[aria-label="본문"]');
+    bodyEl.value = 'new text';
+    bodyEl.dispatchEvent(new x.dom.window.Event('input'));
+    assert.equal(x.app.s.draft.globalLore[0].content, 'new text');
+
+    // M7: Asset/emotion rename keeps subsequent ref edits, multi-selection, and deletions working cleanly.
+    x.app.s.tab = 'assets';
+    x.app.s.draft.additionalAssets = [['first', 'p1', 'png'], ['second', 'p2', 'png']];
+    x.app.s.draft.emotionImages = [['happy', 'e1']];
+    x.app.render();
+    const setVal = (label, value) => {
+      const el = doc.querySelector(`[aria-label="${label}"]`);
+      el.value = value;
+      el.dispatchEvent(new x.dom.window.Event('input'));
+    };
+    const cb1 = doc.querySelector('[aria-label="에셋 1 선택"]');
+    const cb2 = doc.querySelector('[aria-label="에셋 2 선택"]');
+    cb1.checked = true; cb1.dispatchEvent(new x.dom.window.Event('change'));
+    cb2.checked = true; cb2.dispatchEvent(new x.dom.window.Event('change'));
+    setVal('에셋 1 이름', 'badge');
+    setVal('에셋 1 참조', 'p1-edited');
+    setVal('감정 1 이름', 'smile');
+    setVal('감정 1 참조', 'e1-edited');
+    assert.deepEqual(x.app.s.draft.additionalAssets[0], ['badge', 'p1-edited', 'png']);
+    assert.deepEqual(x.app.s.draft.emotionImages[0], ['smile', 'e1-edited']);
+    // Multi-selection survives renaming one tuple and deletes both cleanly.
+    [...doc.querySelectorAll('button')].find((b) => b.textContent === '선택 삭제').click();
+    await wait();
+    assert.equal(x.app.s.draft.additionalAssets.length, 0);
+    doc.querySelector('[data-emotion-row] button').click();
+    await wait();
+    assert.equal(x.app.s.draft.emotionImages.length, 0);
+
+    // N5: Zero tokenBudget updates live budget card to '0 (예산 없음)' immediately.
+    x.app.s.tab = 'lorebook';
+    x.app.s.draft.globalLore = [{ comment: 'L', key: 'k', content: 'body' }];
+    x.app.render();
+    const bud = doc.querySelector('[aria-label*="tokenBudget"]');
+    bud.value = '0';
+    bud.dispatchEvent(new x.dom.window.Event('input'));
+    assert.match(doc.querySelector('.budget-card').textContent, /0 \(예산 없음\)/);
+  } finally { x.close(); }
+});
+
 
 
 

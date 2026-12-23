@@ -135,3 +135,60 @@ test('plan validation: shape limits, null data needs a plan, plan survives lore 
   assert.match(composeMessages(newSession(), 'greeting', '요청', defaultPrompt('greeting'), { chunkTokens: 2500 })[0].content, /약 2,500토큰/);
   assert.match(defaultPrompt('workshop').system, /plan 구간으로 넘겨라/);
 });
+
+test('Astra B2: scoped removal of l0 terminates continuation without deleting other entries', async () => {
+  const lore = (data, plan) => JSON.stringify({ schemaVersion: 2, task: 'lorebook', data, ...plan ? { plan } : {} });
+  const x = await make([
+    () => lore({ upsert: [], remove: ['l0'] }, [{ title: '후속', instruction: 'l0을 다시 고쳐라' }]),
+    () => { assert.fail('continuation must not run after scoped item removal'); },
+  ]);
+  try {
+    x.app.task = 'lorebook';
+    x.app.scopeOnly = true;
+    x.app.s.draft.globalLore = [
+      { comment: 'A', key: 'a', content: 'a', secondkey: '' },
+      { comment: 'B', key: 'b', content: 'b', secondkey: '' },
+    ];
+    x.app.s.loreIncluded = [true, true];
+    x.app.s.selected.lorebook = 0;
+    x.app.s.requests.lorebook = 'A를 삭제';
+    x.app.touch();
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 1);
+    assert.match(x.app.s.thread.at(-1).content, /선택한 항목이 삭제되어 후속 분할 요청을 즉시 종료/);
+    const cand = x.app.s.candidates[0];
+    assert.ok(cand);
+    await x.app.applyCandidate(cand);
+    assert.deepEqual(x.app.s.draft.globalLore.map(e => e.comment), ['B']);
+  } finally { x.close(); }
+});
+
+test('Astra M4: chunk continuation uses frozen history and does not duplicate the current user request', async () => {
+  const uniqueReq = '고유한_현재_요청_토큰_M4';
+  const x = await make([
+    () => envelope({ text: { edits: [{ before: '서론.', after: '서론.\n1부' }] } }, [{ title: '2부', instruction: '2부 작성' }]),
+    (options) => {
+      const joined = userText(options);
+      assert.equal(joined.split(uniqueReq).length - 1, 1, 'current request must appear once in continuation');
+      return envelope({ text: { edits: [{ before: '1부', after: '1부\n2부' }] } });
+    },
+  ]);
+  try {
+    x.app.s.requests.description = uniqueReq;
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 2);
+  } finally { x.close(); }
+});
+
+test('Astra M6: chunkMax and consecutive empty plan guard stop repeated plan-only responses', async () => {
+  const x = await make([
+    () => envelope(null, [{ title: '계속1', instruction: '계획만' }]),
+    () => envelope(null, [{ title: '계속2', instruction: '또 계획만' }]),
+    () => { assert.fail('must stop at chunkMax = 2'); },
+  ], { chunkMax: 2 });
+  try {
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 2);
+    assert.match(x.app.s.thread.at(-1).content, /최대 구간 수\(2\)에 도달|진행 없는 plan 전용 응답/);
+  } finally { x.close(); }
+});

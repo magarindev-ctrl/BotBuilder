@@ -118,7 +118,7 @@ test('multiple response objects, arrays, nested envelopes and damaged JSON are n
   for(const raw of ['```json\n['+good+']\n```','prefix {"wrapper":'+good+'}','prefix {"schemaVersion":1,"task":"description","data":{"text":"bad",}}','prefix {"schemaVersion":1,"task":"description","data":{"text":"unfinished}'])assert.throws(()=>parseResponse(raw,'description',blankCharacter()));
 });
 test('cleanup keeps size limits and does not discard schema errors from the candidate object',()=>{
-  assert.throws(()=>parseResponse('x'.repeat(1048577)+envelope('description',{text:'x'}),'description',blankCharacter()),/1MiB/);
+  assert.throws(()=>parseResponse('x'.repeat(4 * 1024 * 1024 + 1)+envelope('description',{text:'x'}),'description',blankCharacter()),/4MiB/);
   assert.throws(()=>parseResponse('## OOC\n'+envelope('description',{text:'x',unknown:true})+'\nend','description',blankCharacter()),/허용하지 않는/);
   assert.throws(()=>parseResponse('## OOC\n'+envelope('greeting',{text:'x'}),'description',blankCharacter()),/작업 종류/);
 });
@@ -306,15 +306,15 @@ test('lorebook folders follow the Risu layout: folder entries group their childr
   assert.match(user, /"lorebookSelection":\{"included":4,"total":4/); assert.doesNotMatch(user, /"ref":"l0"/); assert.doesNotMatch(user, /folder:/);
 });
 
-test('a long cumulative stream is assembled in linear time and still enforces the 1MiB limit', async () => {
+test('a long cumulative stream is assembled in linear time and still enforces the 4MiB limit', async () => {
   const text = 'x'.repeat(200000), chunks = 4000, stream = new ReadableStream({ start(controller) { for (let i = 1; i <= chunks; i++) controller.enqueue({ '0': text.slice(0, Math.round(text.length * i / chunks)) }); controller.close(); } });
   const started = Date.now();
   const result = await callModel({ runLLMModel: async () => ({ type: 'streaming', result: stream }) }, [], 'submodel', 30, {});
   assert.equal(result, text); assert.ok(Date.now() - started < 3000, 'cumulative chunks must not re-encode the whole text each time');
   const appended = new ReadableStream({ start(controller) { for (let i = 0; i < 3; i++) controller.enqueue(new TextEncoder().encode('한글' + i)); controller.close(); } });
   assert.equal(await callModel({ runLLMModel: async () => ({ type: 'streaming', result: appended }) }, [], 'submodel', 30, {}), '한글0한글1한글2');
-  const big = new ReadableStream({ start(controller) { controller.enqueue({ '0': 'y'.repeat(1048577) }); controller.close(); } });
-  await assert.rejects(callModel({ runLLMModel: async () => ({ type: 'streaming', result: big }) }, [], 'submodel', 30, {}), /1MiB/);
+  const big = new ReadableStream({ start(controller) { controller.enqueue({ '0': 'y'.repeat(4 * 1024 * 1024 + 1) }); controller.close(); } });
+  await assert.rejects(callModel({ runLLMModel: async () => ({ type: 'streaming', result: big }) }, [], 'submodel', 30, {}), /4MiB/);
 });
 
 test('the user template keeps stable material first and the request last, and an old saved template still works', async () => {
@@ -374,4 +374,369 @@ test('cancelling an in-flight streaming callModel does not leak an unhandled rej
     await new Promise((r) => setTimeout(r, 25));
     assert.deepEqual(unhandled, []);
   } finally { process.off('unhandledRejection', onReject); }
+});
+
+test('legacy v1.2.x snapshot migration for OPTIONAL_FIELDS avoids false dirty state and phantom conflicts', async () => {
+  const { OPTIONAL_FIELDS } = await import('../src/core.js');
+  const char = blankCharacter();
+  char.chaId = 'c1';
+  char.translatorNote = 'from-source';
+  delete char.additionalText;
+  const s = sessionFromCharacter(char);
+  for (const key of OPTIONAL_FIELDS) delete s.base[key];
+  s.draft.additionalText = ''; // matches blankCharacter() default while absent from source/base
+  const restored = restoreSnapshot(snapshot(s));
+  assert.equal(restored.base.translatorNote, 'from-source');
+  assert.equal(Object.hasOwn(restored.draft, 'additionalText'), false);
+  const fresh = clone(char);
+  fresh.additionalText = '';
+  const merged = mergeCharacter(restored.base, restored.draft, fresh);
+  assert.deepEqual(merged.conflicts, []);
+});
+
+test('mergeCharacter preserves luaFirstTriggers ordering when host adds a concurrent trigger', () => {
+  const luaTrigger = { id: 'lua-1', comment: 'Lua', type: 'start', conditions: [], effect: [{ type: 'triggerlua', code: 'v1' }] };
+  const v2Trigger = { id: 'v2-1', comment: 'V2', type: 'input', conditions: [], effect: [{ type: 'setvar', var: 'a', value: '1' }] };
+  const baseChar = blankCharacter();
+  baseChar.triggerscript = [luaTrigger];
+  const draftChar = clone(baseChar);
+  draftChar.triggerscript[0].effect[0].code = 'v2';
+  const freshChar = clone(baseChar);
+  freshChar.triggerscript = [v2Trigger, clone(luaTrigger)];
+  const result = mergeCharacter(editable(baseChar), draftChar, freshChar);
+  assert.deepEqual(result.conflicts, []);
+  assert.equal(result.merged.triggerscript[0].effect[0].type, 'triggerlua');
+  assert.equal(result.merged.triggerscript[0].effect[0].code, 'v2');
+  assert.equal(result.merged.triggerscript.length, 2);
+});
+
+test('regex task supports optional backgroundHTML across parseResponse, proposalDiff, applyPacket and salvageResponse', async () => {
+  const { proposalDiff, salvageResponse } = await import('../src/core.js');
+  const draft = blankCharacter();
+  draft.backgroundHTML = '<style>.old{}</style>';
+  const raw = JSON.stringify({
+    schemaVersion: 2,
+    task: 'regex',
+    data: {
+      upsert: [{ ref: null, rule: { comment: 'R1', in: 'foo', out: 'bar', type: 'editdisplay', flag: 'g', ableFlag: true } }],
+      remove: [],
+      backgroundHTML: '<style>.hp{}</style>',
+    },
+  });
+  const packet = parseResponse(raw, 'regex', draft);
+  const diff = proposalDiff(draft, packet);
+  assert.ok(diff.some((row) => row.label === '백그라운드 임베딩'));
+  const applied = applyPacket(draft, packet);
+  assert.equal(applied.backgroundHTML, '<style>.hp{}</style>');
+  assert.equal(applied.customscript.length, 1);
+
+  const salvaged = salvageResponse({
+    schemaVersion: 2,
+    task: 'regex',
+    data: {
+      upsert: [{ ref: null, rule: { comment: 'R2', in: 'a', out: 'b', type: 'editdisplay', flag: 'g', ableFlag: true } }],
+      remove: [],
+      backgroundHTML: { block: 'bg' },
+    },
+  }, new Map());
+  assert.ok(salvaged.missing.some((m) => m.label === '백그라운드 임베딩'));
+  assert.equal(Object.hasOwn(salvaged.response.data, 'backgroundHTML'), false);
+  assert.equal(salvaged.response.data.upsert.length, 1);
+});
+
+test('INTEROP_DRAFT_FIELDS excludes private translatorNote and keeps public optional fields', async () => {
+  const { INTEROP_DRAFT_FIELDS } = await import('../src/core.js');
+  assert.equal(INTEROP_DRAFT_FIELDS.includes('translatorNote'), false);
+  assert.equal(INTEROP_DRAFT_FIELDS.includes('brief'), false);
+  assert.equal(INTEROP_DRAFT_FIELDS.includes('chats'), false);
+  assert.ok(INTEROP_DRAFT_FIELDS.includes('nickname'));
+  assert.ok(INTEROP_DRAFT_FIELDS.includes('backgroundHTML'));
+  assert.ok(INTEROP_DRAFT_FIELDS.includes('depth_prompt'));
+});
+
+test('callModel accepts otherAx mode and resets idle timeout on stream progress', async (t) => {
+  let seenMode = null;
+  const plain = await callModel({ runLLMModel: async (opts) => { seenMode = opts.mode; return { type: 'success', result: 'ok' }; } }, [], 'otherAx', 10, {});
+  assert.equal(seenMode, 'otherAx');
+  assert.equal(plain, 'ok');
+
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+    let ctrl;
+    const progressStream = new ReadableStream({ start(c) { ctrl = c; } });
+    const progressJob = {};
+    const pendingProgress = callModel({ runLLMModel: async () => ({ type: 'streaming', result: progressStream }) }, [], 'otherAx', 10, progressJob);
+    await flush();
+    t.mock.timers.tick(6000);
+    ctrl.enqueue({ 0: 'part1' });
+    await flush();
+    t.mock.timers.tick(6000); // 12s elapsed > 10s idle limit, but stream made progress at 6s
+    ctrl.enqueue({ 0: 'part1-part2' });
+    ctrl.close();
+    assert.equal(await pendingProgress, 'part1-part2');
+    assert.equal(Boolean(progressJob.timedOut), false);
+
+    const stalledStream = new ReadableStream({ start() {} });
+    const stalledJob = {};
+    const pendingStalled = callModel({ runLLMModel: async () => ({ type: 'streaming', result: stalledStream }) }, [], 'otherAx', 10, stalledJob);
+    await flush();
+    t.mock.timers.tick(10500);
+    await assert.rejects(pendingStalled, /시간이 초과/);
+    assert.equal(stalledJob.timedOut, true);
+    assert.equal(stalledJob.userCancelled, false);
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test('Astra M3: reconcileLoreSelection preserves excluded ID-less entries across external host edits', () => {
+  const s = newSession();
+  s.draft.globalLore = [{ comment: '비밀설정', key: 'secret', content: '원본' }];
+  s.loreIncluded = [false];
+  assert.deepEqual(reconcileLoreSelection(s, [{ comment: '비밀설정', key: 'secret', content: '호스트에서 수정됨' }]), [false]);
+  assert.deepEqual(reconcileLoreSelection(s, [{ comment: '이름도변경', key: 'renamed', content: '호스트에서 수정됨' }]), [false]);
+  // Adding a new entry while editing the excluded ID-less entry still preserves the exclusion.
+  assert.deepEqual(reconcileLoreSelection(s, [
+    { comment: '비밀설정', key: 'secret', content: '수정됨' },
+    { comment: '새항목', key: 'new', content: '추가' },
+  ]), [false, true]);
+  // Moving an excluded ID-less entry into a newly created folder keeps the exclusion on the entry, never the folder.
+  const folder = { mode: 'folder', key: '\uf000folder:f1', comment: '폴더', content: '' };
+  assert.deepEqual(reconcileLoreSelection(s, [
+    folder,
+    { comment: '비밀설정', key: 'secret', content: '원본', folder: folder.key },
+  ]), [true, false]);
+  // Even without comment/key, non-folder body matching still prevents entry->folder stealing.
+  const bodyOnly = newSession();
+  bodyOnly.draft.globalLore = [{ comment: '', key: '', content: 'ONLY_BODY' }];
+  bodyOnly.loreIncluded = [false];
+  assert.deepEqual(reconcileLoreSelection(bodyOnly, [
+    folder,
+    { comment: '', key: '', content: 'ONLY_BODY', folder: folder.key },
+  ]), [true, false]);
+});
+
+test('additionalData syncs post-conflict on saveExisting and hydrates on sessionFromCharacter (Astra B1)', async () => {
+  const char = blankCharacter();
+  char.chaId = 'meta-1';
+  char.creator = '';
+  char.characterVersion = '1.0';
+  char.tags = [];
+  char.additionalData = { creator: 'Alice', character_version: '2.0', tag: ['RPG'], keepOther: 42 };
+  const s = sessionFromCharacter(char);
+  assert.equal(s.draft.creator, 'Alice');
+  assert.equal(s.draft.characterVersion, '2.0');
+  assert.deepEqual(s.draft.tags, ['RPG']);
+
+  let host = clone(char);
+  s.draft.creator = 'Bob';
+  s.draft.tags = ['SciFi'];
+  host.additionalData.creator = 'Eve'; // concurrent host edit
+  const api = {
+    getDatabase: async () => ({ characters: [host] }),
+    getCharacterFromIndex: async () => clone(host),
+    setCharacterToIndex: async (_, next) => { host = clone(next); },
+  };
+  const review = await saveExisting(api, s);
+  assert.deepEqual(review.conflicts, ['creator']);
+  const resolved = await saveExisting(api, s, { current: review.current, choices: { creator: 'draft' } });
+  assert.equal(resolved.saved.creator, 'Bob');
+  assert.equal(resolved.saved.additionalData.creator, 'Bob');
+  assert.equal(resolved.saved.additionalData.character_version, '2.0');
+  assert.deepEqual(resolved.saved.additionalData.tag, ['SciFi']);
+  assert.equal(resolved.saved.additionalData.keepOther, 42);
+});
+
+test('secondary description/greeting packets, caseSensitive lore, and asset/emotion renames work end-to-end', async () => {
+  const { renameAdditionalAsset, renameEmotionImage, removeEmotionImages, proposalDiff, compactLorePacket } = await import('../src/core.js');
+  const { exportCharx, importCharx, unpack } = await import('../src/charx.js');
+
+  // Secondary description fields (including intentional empty string, excluding translatorNote from contextOf)
+  const s = newSession();
+  s.draft.desc = 'KEEP_DESC';
+  s.draft.personality = 'old-p';
+  s.draft.translatorNote = 'PRIVATE_TRANS';
+  const descMsgs = composeMessages(s, 'description', '성격 수정', defaultPrompt('description'));
+  const descText = descMsgs.map((m) => m.content).join('\n');
+  assert.match(descText, /old-p/);
+  assert.doesNotMatch(descText, /PRIVATE_TRANS/);
+  const descPacket = parseResponse(JSON.stringify({
+    schemaVersion: 2, task: 'description',
+    data: { personality: '', scenario: '새 시나리오', depth_prompt: { depth: 4, prompt: '깊이', role: 'user' } },
+  }), 'description', s.draft);
+  const descApplied = applyPacket(s.draft, descPacket);
+  assert.equal(descApplied.desc, 'KEEP_DESC');
+  assert.equal(descApplied.personality, '');
+  assert.equal(descApplied.scenario, '새 시나리오');
+  assert.deepEqual(descApplied.depth_prompt, { depth: 4, prompt: '깊이', role: 'user' });
+  assert.ok(proposalDiff(s.draft, descPacket).length >= 3);
+
+  // Greeting alternateGreetings upsert & remove (ref resolved before removal)
+  s.draft.firstMessage = 'KEEP_FIRST';
+  s.draft.alternateGreetings = ['첫째', '둘째'];
+  const greetPacket = parseResponse(JSON.stringify({
+    schemaVersion: 2, task: 'greeting',
+    data: { alternateGreetings: { upsert: [{ ref: 'g1', text: '둘째수정' }, { ref: null, text: '셋째' }], remove: ['g0'] } },
+  }), 'greeting', s.draft);
+  const greetApplied = applyPacket(s.draft, greetPacket);
+  assert.equal(greetApplied.firstMessage, 'KEEP_FIRST');
+  assert.deepEqual(greetApplied.alternateGreetings, ['둘째수정', '셋째']);
+
+  // Lorebook caseSensitive translates cleanly to/from extentions.risu_case_sensitive
+  s.draft.globalLore = [{ comment: 'L', key: 'Key', content: 'C', extentions: { custom: 1, risu_case_sensitive: true } }];
+  const lorePacket = parseResponse(JSON.stringify({
+    schemaVersion: 2, task: 'lorebook',
+    data: { upsert: [{ ref: 'l0', entry: { caseSensitive: false } }], remove: [] },
+  }), 'lorebook', s.draft);
+  assert.equal(compactLorePacket(lorePacket, s.draft).data.upsert.length, 1);
+  const loreApplied = applyPacket(s.draft, lorePacket);
+  assert.equal(loreApplied.globalLore[0].extentions.risu_case_sensitive, false);
+  assert.equal(loreApplied.globalLore[0].extentions.custom, 1);
+
+  // Asset rename & emotion rename/remove avoid duplicate ghost ccAssets entries on CHARX round-trip
+  const a = blankCharacter();
+  a.additionalAssets = [['logo', 'local/logo.png', 'png']];
+  a.emotionImages = [['smile', 'local/smile.png']];
+  const api = { readImage: async () => Uint8Array.of(1, 2, 3), saveAsset: async () => 'saved/' + Math.random() };
+  const imp = await importCharx(api, await exportCharx(api, a));
+  let renamed = renameAdditionalAsset(imp.character, 0, 'badge');
+  renamed = renameEmotionImage(renamed, 0, 'happy');
+  const notices = [];
+  const re = unpack(await exportCharx({ readImage: async () => Uint8Array.of(1, 2, 3) }, renamed, imp.cardMeta, notices));
+  assert.deepEqual(re.card.data.assets.map((x) => x.name).sort(), ['badge', 'happy']);
+  assert.equal(notices.length, 0);
+  const removedEmo = removeEmotionImages(renamed, renamed.emotionImages);
+  assert.equal(removedEmo.emotionImages.length, 0);
+  assert.equal(removedEmo.ccAssets.some((x) => x.type === 'emotion'), false);
+});
+
+test('Astra N3: legacy v1.2.x restoreSnapshot normalizes candidate.before so pending proposals stay compatible', async () => {
+  const { OPTIONAL_FIELDS, isCandidateCompatible } = await import('../src/core.js');
+  const char = blankCharacter();
+  char.chaId = 'c1';
+  delete char.additionalText;
+  delete char.bias;
+  const s = sessionFromCharacter(char);
+  for (const key of OPTIONAL_FIELDS) delete s.base[key];
+  const beforeDraft = { ...clone(s.draft), additionalText: '', bias: [] };
+  s.draft.additionalText = '';
+  s.draft.bias = [];
+  s.candidates = [{
+    id: 'cand-legacy',
+    sessionId: s.sessionId,
+    targetId: s.targetId,
+    revision: s.revision,
+    promptRevision: s.promptRevision,
+    before: beforeDraft,
+    packet: { schemaVersion: 2, task: 'description', data: { text: 'updated' } },
+  }];
+  const restored = restoreSnapshot(snapshot(s));
+  assert.equal(Object.hasOwn(restored.draft, 'additionalText'), false);
+  assert.equal(Object.hasOwn(restored.candidates[0].before, 'additionalText'), false);
+  assert.equal(isCandidateCompatible(restored.candidates[0], restored), true);
+});
+
+test('Astra N6: regex task with referenceSummary keeps backgroundHTML body in CURRENT_DRAFT', () => {
+  const s = newSession();
+  s.draft.backgroundHTML = '<style>.bg-keep-marker{color:red}</style>';
+  s.draft.desc = 'DESC_OMIT_MARKER';
+  const msgs = composeMessages(s, 'regex', '배경 수정', defaultPrompt('regex'), { referenceSummary: true });
+  const joined = msgs.map((m) => m.content).join('\n');
+  assert.match(joined, /bg-keep-marker/);
+  assert.doesNotMatch(joined, /DESC_OMIT_MARKER/);
+  assert.equal(joined.split('bg-keep-marker').length - 1, 1);
+});
+
+test('Astra Phase 2 audit core fixes: native additionalData conflict/staleness/clearing (B3/M1), depth_prompt full diff (M9), greeting salvage (N2), LLM caseSensitive contract (N1)', async () => {
+  const { proposalDiff } = await import('../src/core.js');
+
+  // B3: native-only additionalData edit while top-level creator is already populated.
+  const baseChar = { ...blankCharacter(), chaId: 'ad-1', creator: 'Alice', characterVersion: '2.0', tags: ['old'], additionalData: { creator: 'Alice', character_version: '2.0', tag: ['old'], keep: 7 } };
+  let host = clone(baseChar);
+  const api = {
+    getDatabase: async () => ({ characters: [host] }),
+    getCharacterFromIndex: async () => clone(host),
+    setCharacterToIndex: async (_, next) => { host = clone(next); },
+  };
+  const sUnrelated = sessionFromCharacter(host);
+  sUnrelated.draft.desc = 'changed';
+  host.additionalData.creator = 'Eve';
+  const unres = await saveExisting(api, sUnrelated);
+  assert.equal(unres.conflicts.length, 0);
+  assert.equal(host.additionalData.creator, 'Eve', 'unrelated save must not clobber native edit');
+
+  // Conflict shows effective native value and rejects second native edit during review.
+  host = clone(baseChar);
+  const sConf = sessionFromCharacter(host);
+  sConf.draft.creator = 'Bob';
+  host.additionalData.creator = 'Eve';
+  const c1 = await saveExisting(api, sConf);
+  assert.deepEqual(c1.conflicts, ['creator']);
+  assert.equal(c1.current.creator, 'Eve');
+  host.additionalData.creator = 'Zed';
+  await assert.rejects(() => saveExisting(api, sConf, { current: c1.current, choices: { creator: 'draft' } }), /다시 바뀌었습니다/);
+
+  // Pre-write native edit between fresh and last read is rejected.
+  host = clone(baseChar);
+  const sRace = sessionFromCharacter(host);
+  sRace.draft.creator = 'Bob';
+  let reads = 0;
+  const raceApi = {
+    getDatabase: async () => ({ characters: [host] }),
+    getCharacterFromIndex: async () => {
+      if (++reads === 2) host.additionalData.creator = 'Late';
+      return clone(host);
+    },
+    setCharacterToIndex: async (_, next) => { host = clone(next); },
+  };
+  await assert.rejects(() => saveExisting(raceApi, sRace), /저장 직전/);
+
+  // M1: explicit clearing writes empty/default values into additionalData and stays cleared on reopen.
+  host = clone(baseChar);
+  const sClear = sessionFromCharacter(host);
+  sClear.draft.creator = '';
+  sClear.draft.characterVersion = '1.0';
+  sClear.draft.tags = [];
+  await saveExisting(api, sClear);
+  assert.equal(host.additionalData.creator, '');
+  assert.equal(host.additionalData.character_version, '1.0');
+  assert.deepEqual(host.additionalData.tag, []);
+  assert.equal(host.additionalData.keep, 7);
+  const reopened = sessionFromCharacter(host);
+  assert.equal(reopened.draft.creator, '');
+  assert.equal(reopened.draft.characterVersion, '1.0');
+  assert.deepEqual(reopened.draft.tags, []);
+
+  // M9: depth_prompt diff shows depth, role, and prompt edits independently.
+  const dpDraft = blankCharacter();
+  dpDraft.depth_prompt = { depth: 5, role: 'user', prompt: 'night' };
+  const dpPkt = parseResponse(JSON.stringify({
+    schemaVersion: 2, task: 'description',
+    data: { depth_prompt: { depth: 2, role: 'system', prompt: { edits: [{ before: 'night', after: 'day' }] } } },
+  }), 'description', dpDraft);
+  const dpLabels = proposalDiff(dpDraft, dpPkt).map((r) => r.label);
+  assert.ok(dpLabels.some((l) => /depth/.test(l)));
+  assert.ok(dpLabels.some((l) => /role/.test(l)));
+  assert.ok(dpLabels.some((l) => /prompt/.test(l)));
+
+  // N2: greeting salvage handles missing main block + alternateGreetings.remove without upsert.
+  const gDraft = blankCharacter();
+  gDraft.alternateGreetings = ['keep-me', 'drop-me'];
+  const gRaw = JSON.stringify({ schemaVersion: 2, task: 'greeting', data: { text: { block: 'missing' }, alternateGreetings: { remove: ['g1'] } } });
+  const gSalv = parseResponse(gRaw, 'greeting', gDraft, false, { salvage: true });
+  assert.deepEqual(gSalv.data.alternateGreetings, { upsert: [], remove: ['g1'] });
+  assert.deepEqual(applyPacket(gDraft, gSalv).alternateGreetings, ['keep-me']);
+
+  // N1: LLM context/prompts expose caseSensitive (not raw extentions.risu_case_sensitive) & workshop lists secondary fields.
+  const lDraft = newSession();
+  lDraft.draft.globalLore = [{ key: 'a', content: 'body', extentions: { risu_case_sensitive: true } }];
+  const lorePrompt = composeMessages(lDraft, 'lorebook', 'ok', defaultPrompt('lorebook')).map((m) => m.content).join('\n');
+  assert.match(lorePrompt, /caseSensitive/);
+  assert.doesNotMatch(lorePrompt, /risu_case_sensitive/);
+  const wsPrompt = composeMessages(lDraft, 'workshop', 'ok', defaultPrompt('workshop')).map((m) => m.content).join('\n');
+  assert.match(wsPrompt, /caseSensitive/);
+  assert.match(wsPrompt, /depth_prompt/);
+  assert.match(wsPrompt, /alternateGreetings\(\{upsert:\[\{ref:"g0"\|null,text\}\],remove:\["g0"\]\}\)/);
+  assert.match(wsPrompt, /backgroundHTML/);
 });
