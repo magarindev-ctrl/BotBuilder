@@ -4,7 +4,7 @@ import { selectConversationHistory, normalizeCompaction } from './compaction.js'
 import { validateRequestFiles } from './attachments.js';
 import { ensureDbWritePermission, saveNewCharacterToHost } from './host.js';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.3.1';
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 export const PREFIX = 'risu-character-editor:v1:';
 export const OPTIONAL_FIELDS = ['nickname', 'additionalText', 'backgroundHTML', 'depth_prompt', 'customModuleToggle', 'translatorNote', 'loreSettings', 'bias', 'viewScreen'];
@@ -14,7 +14,29 @@ export const INTEROP_DRAFT_FIELDS = ['name', 'image', 'desc', 'personality', 'sc
 const ARRAY_FIELDS = ['globalLore', 'customscript', 'triggerscript', 'additionalAssets', 'emotionImages', 'ccAssets'];
 const dangerous = new Set(['__proto__', 'prototype', 'constructor']);
 export const clone = (x) => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
-export const equal = (a, b) => stable(a) === stable(b);
+export function equal(a, b) {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') {
+    if (typeof a === 'string' && typeof b === 'string') return false;
+    if (typeof a === 'boolean' && typeof b === 'boolean') return false;
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  const aArr = Array.isArray(a);
+  if (aArr !== Array.isArray(b)) return false;
+  if (aArr) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!equal(a[i], b[i])) return false;
+    return true;
+  }
+  const aKeys = Object.keys(a), bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (let i = 0; i < aKeys.length; i++) {
+    const k = aKeys[i];
+    if (!Object.hasOwn(b, k) || !equal(a[k], b[k])) return false;
+  }
+  return true;
+}
 export function stable(x) {
   if (x === undefined) return 'undefined';
   if (x === null || typeof x !== 'object') return JSON.stringify(x);

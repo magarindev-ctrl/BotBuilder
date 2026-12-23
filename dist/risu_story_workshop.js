@@ -1,11 +1,12 @@
 //@name risu_story_workshop
 //@display-name 봇빌더
 //@api 3.0
-//@version 1.3.0
+//@version 1.3.1
 //@allowed-ipc dusk_atelier
 //@update-url https://raw.githubusercontent.com/magarindev-ctrl/BotBuilder/main/dist/risu_story_workshop.js
 
 /*
+Modified 2026-12-24: v1.3.1 optimizes UI responsiveness without changing external features or runtime dependencies: zero-allocation structural equal() semantically matching stable(a)===stable(b) (src/core.js), incremental dirty-tab cache with BLANK_EDITABLE and in-place budget card updates with 120ms lorebook typing debounce (src/ui.js), targeted partial rendering (switchTab, setView, renderChatOnly with scroll preservation), WeakMap markdown bubble node cache, mention catalog cache, synchronous runButton fast path with 60ms delayed async spinner (src/ui.js), and CSS containment / content-visibility: auto on .message, .listitem, and .budget-card (src/style.js).
 Modified 2026-12-23: v1.3.0 ports 12 bot-creation, chat-editor, host-compatibility and calm-UI features from sibling project Risuhelper v1.3.10 (zero new runtime dependencies): pure-DOM markdown bubbles and syntax-highlighted code cards (src/markdown.js), sequential tail delete with uncommitted stash recovery bar plus inline last-user edit/resend and failed-assistant retry (src/ui.js), text/code file attachments and drag-and-drop with SVG/HTML kept strictly as text plus image lightbox (src/attachments.js), long design-conversation compaction (manual + opt-in auto, default off) with editable summary card wired into direct and preset modes (src/compaction.js), @ manuscript target autocomplete and live char counter (src/mentions.js), opt-in LLM completion notification and Web Audio chime (src/notifier.js), expanded optional character fields/CHARX round-trip including loreSettings.fullWordMatching, depth_prompt, risuai.toggles (with customModuleToggle read fallback and legacy customModuleToggle cleanup on export) and translatorNote (src/charx.js, src/core.js), bot-card static health check and orphan lorebook recovery (src/audit.js), cross-character porting preserving nested folders/V2 triggers/luaFirstTriggers (src/porting.js), host parseRisuChat CBS text preview (src/host.js), 6-fork host compatibility with dbWrite preflight, RisuNest setDatabase fallback, 4 MiB streaming response cap with idle-timeout reset, otherAx model mode and optional RisuNest da-interop IPC (//@allowed-ipc dusk_atelier, src/host.js, src/interop.js, src/core.js), and Risuhelper v1.3.10 calm light/dark palette unification (src/style.js). Hardened per Phase 1 design review and final audit (B1, M1–M9, N1–N8): atomic resend/retry with exact text payload and preserved attachments, 3-way concurrent saveHost rebase with full FIELDS deletion sync and first-save active/suspended/undo proposal rebind, shared isCandidateCompatible check, scoped regex backgroundHTML rejection, folder-independent ID-less lorebook exclusion reconciliation (never entry<->folder), opt-in maxInputChars-bounded auto-compaction with preview disclosure and safe teardown, sentinel-based ChatML delimiter isolation across globals/variables/macros, numeric DA Interop actionFor with ack result clearing, folder reuse remapping with activationPercent/enabled dedup, legacy v1.2.x OPTIONAL_FIELDS normalization on draft/candidates/undo, backgroundHTML kept in regex referenceSummary, fixed-position unclipped mention popup, conditional DOM appends, health-check prompt append, and gated send-time audio unlocking. Phase 2 fixes 5 compatibility/data-loss issues (canonical risuai.toggles export with customModuleToggle fallback read and legacy cleanup; additionalData.{creator,character_version,tag} hydration and post-conflict sync; replaceGlobalNote || postHistoryInstructions export fallback and divergence warning while keeping both UI fields; lorebook case_sensitive <-> extentions.risu_case_sensitive round-trip and porting signature; asset/emotion rename ccAssets sync plus untrusted imported local URI filter) and adds 9 bot-authoring capabilities while keeping autoCompact/summary card, completion notification/Web Audio chime, host parseRisuChat CBS preview, bias row editor, and postHistoryInstructions input intact: permanent token/lorebook budget estimator (src/tokens.js), draft-aware local CBS preview alongside preserved host preview (src/cbs-preview.js), RE2JS/BFS/decorator/budget lorebook activation simulator (src/lore-sim.js), standalone PNG (CCv2/v3 with bounded iTXt inflation), JSON card, and .risum module import/export including embedded RPack assets (src/card-io.js, src/charx.js), emotionImages/viewScreen editing and LLM visibility (src/core.js, src/ui.js), expanded description/greeting secondary LLM edits keeping translatorNote excluded from LLM context and DA Interop (src/core.js, src/mentions.js), missing lorebook activationPercent/case_sensitive and depth_prompt.role UI controls (src/ui.js), deepened static health check covering $N capture overflow, 34 upstream @@ decorators, read-only lowLevelAccess status badge and Lua API warning (src/audit.js, src/ui.js), and snapshot-based preExportCheck gate (src/audit.js, src/ui.js). Hardened per Phase 2 final audit (B1–B3, M1–M9, N1–N6): chooseCardOrModule acquires ioBusy only after replacement approval, verified 67-byte transparent fallback PNG, full additionalData conflict/staleness/explicit-clearing integrity and post-save hydration, planModuleMerge preserving conditional Lua and non-Lua triggers with skipped-field disclosure, unconditional .risum asset metadata/binary count check with parseRisumModule/persistRisumAssets split before host writes, shared assetBytes data-URL decoding and strict read errors, stripPngCardChunks on PNG import plus standalone d.assets reconstruction from sanitized ccAssets, encodeModule lowLevelAccess override, live tuple indexing/remapping on asset and emotion renames, category-aware cross-type CHARX asset lookup, independent depth_prompt depth/role/prompt diff rows, LLM caseSensitive representation and workshop secondary-field contract, greeting salvage missing-upsert guard, disjoint recursive simulator inactive set, regex quantifier-safe key splitting, aligned zero-budget live refresh, and case-insensitive URI classifiers.
 Modified 2026-11-22: v1.2.6 refinement: findJsonObjectStart now restricts single-quoted and unquoted-key object detection to top-level protocol keys (schemaVersion, task, data, plan, reply, changes, text, upsert, remove, scripts, removeScripts, variables, removeVariables, choices, regex) so plain prose containing CSS rules, {hp: 10} variable sketches, or Lua tables triggers workshop confirmPlainReply instead of JsonSyntaxError.
 Modified 2026-11-22: v1.2.5 follow-up fixes: findJsonObjectStart and jsonSyntaxError now detect single-quoted and unquoted-key JS-style objects (including outer non-standard objects wrapping valid inner JSON) as JsonSyntaxError while still ignoring CBS {{...}} macros (including {{getvar::...}}) and valid prose example spans; validateEntry rejects C0 control characters (except tab/CR/LF) inside regex "in" patterns so valid JSON like "\bHP\b" can never slip through as backspace/form-feed; file() adds a 3-second focus cancel fallback strictly when !('oncancel' in input) so legacy browsers unlock cancelled buttons without risking dropped selections on modern browsers.
@@ -10579,7 +10580,7 @@ ${formatted}`;
   }
 
   // src/core.js
-  var VERSION = "1.3.0";
+  var VERSION = "1.3.1";
   var MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
   var PREFIX = "risu-character-editor:v1:";
   var OPTIONAL_FIELDS = ["nickname", "additionalText", "backgroundHTML", "depth_prompt", "customModuleToggle", "translatorNote", "loreSettings", "bias", "viewScreen"];
@@ -10588,7 +10589,29 @@ ${formatted}`;
   var ARRAY_FIELDS = ["globalLore", "customscript", "triggerscript", "additionalAssets", "emotionImages", "ccAssets"];
   var dangerous = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
   var clone = (x) => x === void 0 ? void 0 : JSON.parse(JSON.stringify(x));
-  var equal = (a, b) => stable(a) === stable(b);
+  function equal(a, b) {
+    if (a === b) return true;
+    if (a === void 0 || b === void 0) return false;
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+      if (typeof a === "string" && typeof b === "string") return false;
+      if (typeof a === "boolean" && typeof b === "boolean") return false;
+      return JSON.stringify(a) === JSON.stringify(b);
+    }
+    const aArr = Array.isArray(a);
+    if (aArr !== Array.isArray(b)) return false;
+    if (aArr) {
+      if (a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!equal(a[i], b[i])) return false;
+      return true;
+    }
+    const aKeys = Object.keys(a), bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    for (let i = 0; i < aKeys.length; i++) {
+      const k = aKeys[i];
+      if (!Object.hasOwn(b, k) || !equal(a[k], b[k])) return false;
+    }
+    return true;
+  }
   function stable(x) {
     if (x === void 0) return "undefined";
     if (x === null || typeof x !== "object") return JSON.stringify(x);
@@ -13235,7 +13258,7 @@ h4 { font-size: 12.5px; font-weight: 650; color: var(--muted); }
 .list-collapse { margin-left: auto; }
 .preset-block-list { max-height: 560px; overflow: auto; }
 .itemlist { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.listitem { padding: 10px; text-align: left; overflow-wrap: anywhere; min-height: 42px; background: var(--paper); }
+.listitem { padding: 10px; text-align: left; overflow-wrap: anywhere; min-height: 42px; background: var(--paper); contain: layout style; }
 .listitem.active { border-color: var(--brand-line); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .itemlist.lore-request-list {
   display: flex; flex-direction: column; align-self: start;
@@ -13297,7 +13320,7 @@ h4 { font-size: 12.5px; font-weight: 650; color: var(--muted); }
   flex: 1 1 0; min-height: 0; min-width: 0; overflow: auto; padding: 18px 16px;
   display: flex; flex-direction: column; gap: 16px; overscroll-behavior: contain;
 }
-.message { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex-shrink: 0; }
+.message { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 96px; }
 .message.user { align-items: flex-end; }
 .msghead { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; }
 .message.user .msghead { justify-content: flex-end; }
@@ -13656,7 +13679,7 @@ details[open] > summary { margin-bottom: 8px; }
   .mobile-menu-list button { min-height: 46px; }
 }
 
-.budget-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.budget-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; font-size: 12px; contain: layout style; }
 .budget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
 .budget-stat { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--paper); display: flex; flex-direction: column; gap: 2px; }
 .budget-stat strong { font-size: 13px; color: var(--strong); font-family: var(--mono); }
@@ -20287,6 +20310,27 @@ ${lines.join("\n")}`;
     greeting: ["firstMessage", "alternateGreetings"],
     assets: ["image", "additionalAssets", "emotionImages", "viewScreen", "ccAssets"]
   };
+  var BLANK_EDITABLE = editable(blankCharacter());
+  var FIELD_SET = new Set(FIELDS);
+  var FIELD_TO_TAB = Object.fromEntries(Object.entries(TAB_FIELDS).flatMap(([tab, fields]) => fields.map((f) => [f, tab])));
+  var BUDGET_FIELDS = /* @__PURE__ */ new Set([
+    "desc",
+    "personality",
+    "scenario",
+    "additionalText",
+    "replaceGlobalNote",
+    "postHistoryInstructions",
+    "systemPrompt",
+    "exampleMessage",
+    "depth_prompt",
+    "globalLore",
+    "loreSettings",
+    "firstMessage",
+    "alternateGreetings",
+    "customscript",
+    "backgroundHTML",
+    "triggerscript"
+  ]);
   var AUTOSAVE_KEYS = ["autosave", "autosave-1", "autosave-2"];
   var SLOT_NAMES = { autosave: "\uC790\uB3D9 \uC800\uC7A5 \xB7 \uCD5C\uADFC", "autosave-1": "\uC790\uB3D9 \uC800\uC7A5 \xB7 1\uD68C \uC804", "autosave-2": "\uC790\uB3D9 \uC800\uC7A5 \xB7 2\uD68C \uC804", manual: "\uC218\uB3D9 \uC784\uC2DC \uC800\uC7A5" };
   var fieldNames = {
@@ -20429,7 +20473,7 @@ ${lines.join("\n")}`;
       assert(previous.length + files.length <= REQUEST_IMAGE_MAX, "\uC774\uBBF8\uC9C0\uB294 \uC694\uCCAD\uB2F9 \uCD5C\uB300 4\uC7A5\uAE4C\uC9C0 \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
       if (!files.length) return;
       this.imageLoading = true;
-      this.render();
+      this.renderChatOnly({ preserveScroll: true });
       try {
         const added = [];
         for (const file of files) added.push(await readRequestImage(file, this.doc));
@@ -20440,7 +20484,7 @@ ${lines.join("\n")}`;
         this.touch(false);
       } finally {
         this.imageLoading = false;
-        this.render();
+        this.renderChatOnly({ preserveScroll: true });
       }
     }
     async addRequestFiles(files) {
@@ -20450,7 +20494,7 @@ ${lines.join("\n")}`;
       assert(previous.length + files.length <= MAX_REQUEST_FILES, `\uD14D\uC2A4\uD2B8\xB7\uCF54\uB4DC \uD30C\uC77C\uC740 \uC694\uCCAD\uB2F9 \uCD5C\uB300 ${MAX_REQUEST_FILES}\uAC1C\uAE4C\uC9C0 \uCCA8\uBD80\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.`);
       if (!files.length) return;
       this.imageLoading = true;
-      this.render();
+      this.renderChatOnly({ preserveScroll: true });
       try {
         const added = [];
         for (const file of files) added.push(await readRequestFile(file));
@@ -20461,7 +20505,7 @@ ${lines.join("\n")}`;
         this.touch(false);
       } finally {
         this.imageLoading = false;
-        this.render();
+        this.renderChatOnly({ preserveScroll: true });
       }
     }
     async handleDroppedFiles(fileList) {
@@ -20530,7 +20574,7 @@ ${lines.join("\n")}`;
           if (this.job || this.imageLoading) return;
           session.requestImages[task] = requestImages(session, task).filter((item) => item.id !== image.id);
           this.touch(false);
-          this.render();
+          this.renderChatOnly({ preserveScroll: true });
         }, "small", { disabled: !!this.imageLoading })
       ));
       host.append(previews);
@@ -20554,7 +20598,7 @@ ${lines.join("\n")}`;
               if (this.job || this.imageLoading) return;
               session.requestFiles[task] = requestFiles(session, task).filter((item) => item.id !== file.id);
               this.touch(false);
-              this.render();
+              this.renderChatOnly({ preserveScroll: true });
             }
           }, "\xD7")
         ));
@@ -20618,7 +20662,17 @@ ${lines.join("\n")}`;
       this.editingLastUserImages = [];
       this.editingLastUserFiles = [];
       this.mentionState = null;
-      this.mdCache = /* @__PURE__ */ new Map();
+      this.mdCache = /* @__PURE__ */ new WeakMap();
+      this._dirtyCache = null;
+      this._mentionCatalogCache = null;
+      this.budgetCardEl = null;
+      this.budgetTimer = null;
+      this.chatEl = null;
+      this.sidebarEl = null;
+      this._renderedThreadLen = 0;
+      this.mobileTitleEl = null;
+      this._pendingChatLayout = null;
+      this._savedChatScroll = null;
     }
     h(tag, props = {}, ...children) {
       const e = this.doc.createElement(tag);
@@ -20637,20 +20691,31 @@ ${lines.join("\n")}`;
       e.addEventListener("click", () => this.runButton(e, action));
       return e;
     }
-    async runButton(button, action) {
+    runButton(button, action) {
       if (button.disabled) return;
-      const previous = [...button.childNodes];
-      button.disabled = true;
-      button.replaceChildren(this.h("span", { class: "spinner", "aria-hidden": "true" }), this.doc.createTextNode("\uC791\uC5C5 \uC911"));
+      let result;
       try {
-        await tick();
-        await action();
+        result = action();
       } catch (error) {
         this.toast(error.message, true);
-      } finally {
-        button.replaceChildren(...previous);
-        button.disabled = false;
+        return;
       }
+      if (!result || typeof result.then !== "function") return;
+      const previous = [...button.childNodes];
+      let swapped = false;
+      button.disabled = true;
+      const timer = setTimeout(() => {
+        if (!button.isConnected) return;
+        swapped = true;
+        button.replaceChildren(this.h("span", { class: "spinner", "aria-hidden": "true" }), this.doc.createTextNode("\uC791\uC5C5 \uC911"));
+      }, 60);
+      return Promise.resolve(result).catch((error) => {
+        this.toast(error.message, true);
+      }).finally(() => {
+        clearTimeout(timer);
+        if (swapped) button.replaceChildren(...previous);
+        button.disabled = false;
+      });
     }
     field(label, value, onInput, options = {}) {
       const tag = options.tag ?? "textarea", { tag: _, ...extra } = options;
@@ -20668,15 +20733,69 @@ ${lines.join("\n")}`;
       e.addEventListener("change", () => change(e.checked));
       return this.h("label", { class: "row muted" }, e, label);
     }
-    touch(draft = true) {
+    syncDirtyCache(fieldHint = null) {
+      const base = this.s.base ?? BLANK_EDITABLE;
+      const draft = this.s.draft;
+      const gen = this.s.draftGen ?? 0;
+      const cache = this._dirtyCache;
+      if (cache && cache.sessionId === this.s.sessionId && cache.baseRef === base && cache.draftRef === draft) {
+        if (cache.draftGen === gen) return cache;
+        if (fieldHint && FIELD_SET.has(fieldHint) && cache.draftGen === gen - 1) {
+          const nextDirty = !equal(base[fieldHint], draft[fieldHint]);
+          cache.fieldDirty.set(fieldHint, nextDirty);
+          const tab = FIELD_TO_TAB[fieldHint];
+          if (tab) {
+            const tabDirty = TAB_FIELDS[tab].some((f) => cache.fieldDirty.get(f));
+            if (tabDirty) cache.changedTabs.add(tab);
+            else cache.changedTabs.delete(tab);
+          }
+          if (nextDirty) cache.anyDirty = true;
+          else {
+            cache.anyDirty = false;
+            for (const v of cache.fieldDirty.values()) if (v) {
+              cache.anyDirty = true;
+              break;
+            }
+          }
+          cache.draftGen = gen;
+          return cache;
+        }
+      }
+      const fieldDirty = /* @__PURE__ */ new Map();
+      let anyDirty = false;
+      for (const f of FIELDS) {
+        const d = !equal(base[f], draft[f]);
+        fieldDirty.set(f, d);
+        if (d) anyDirty = true;
+      }
+      const changedTabs = /* @__PURE__ */ new Set();
+      for (const [tab, fields] of Object.entries(TAB_FIELDS)) {
+        if (fields.some((f) => fieldDirty.get(f))) changedTabs.add(tab);
+      }
+      const next = { sessionId: this.s.sessionId, baseRef: base, draftRef: draft, draftGen: gen, fieldDirty, changedTabs, anyDirty };
+      this._dirtyCache = next;
+      return next;
+    }
+    touch(draft = true, fieldHint = null, options = {}) {
       this.started = true;
       this.serial++;
       if (draft) {
         this.s.revision++;
         this.s.draftGen = (this.s.draftGen ?? 0) + 1;
-        this.refreshBudgetCards();
+        if (this.budgetCardEl?.isConnected && (!fieldHint || BUDGET_FIELDS.has(fieldHint))) {
+          clearTimeout(this.budgetTimer);
+          if (options.debounceBudget) {
+            this.budgetTimer = setTimeout(() => {
+              this.budgetTimer = null;
+              this.refreshBudgetCards();
+            }, 120);
+          } else {
+            this.budgetTimer = null;
+            this.refreshBudgetCards();
+          }
+        }
       }
-      this.status();
+      this.status(draft ? fieldHint : null);
     }
     navigate() {
       if (this.started) this.serial++;
@@ -20684,14 +20803,16 @@ ${lines.join("\n")}`;
     }
     setField(key2, value) {
       this.s.draft[key2] = value;
-      this.touch();
+      this.touch(true, key2);
     }
     presetChanged() {
       this.s.promptRevision++;
       this.touch(false);
     }
     dirty() {
-      return this.s.targetId ? !equal(this.s.base, editable(this.s.draft)) : this.started;
+      if (!this.s.targetId) return this.started;
+      const base = this.s.base, draft = this.s.draft;
+      return FIELDS.some((f) => !equal(base[f], draft[f]));
     }
     toast(message, bad = false) {
       this.toastEl?.remove();
@@ -20832,6 +20953,13 @@ ${lines.join("\n")}`;
       clearInterval(this.autoTimer);
       clearInterval(this.elapsedTimer);
       clearTimeout(this.toastTimer);
+      clearTimeout(this.budgetTimer);
+      this.budgetTimer = null;
+      this._pendingChatLayout = null;
+      this._savedChatScroll = null;
+      this.mdCache = /* @__PURE__ */ new WeakMap();
+      this._dirtyCache = null;
+      this._mentionCatalogCache = null;
       this.themeMedia?.removeEventListener("change", this.themeListener);
       this.layoutMedia?.removeEventListener?.("change", this.layoutListener);
       this.cancelRequest("\uD50C\uB7EC\uADF8\uC778\uC774 \uC885\uB8CC\uB418\uC5B4 \uC694\uCCAD\uC744 \uC911\uB2E8\uD588\uC2B5\uB2C8\uB2E4.");
@@ -20891,15 +21019,25 @@ ${lines.join("\n")}`;
     async autosave() {
       if (this.started && this.serial !== this.autoSerial) await this.saveSlot("autosave");
     }
-    status() {
+    status(fieldHint = null) {
       if (!this.statusEl) return;
       const date = (key2) => this.slots[key2]?.savedAt ? new Date(this.slots[key2].savedAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : "\uC5C6\uC74C";
-      this.statusEl.textContent = `${this.dirty() ? "\uC6D0\uACE0 \uD3B8\uC9D1 \uC911" : "\uBCC0\uACBD \uC5C6\uC74C"} \xB7 \uC790\uB3D9 \uC800\uC7A5 ${date("autosave")} \xB7 \uC784\uC2DC \uC800\uC7A5 ${date("manual")}`;
-      if (this.mobileStatusEl) this.mobileStatusEl.textContent = `${this.dirty() ? "\uD3B8\uC9D1 \uC911" : "\uBCC0\uACBD \uC5C6\uC74C"} \xB7 \uC790\uB3D9 ${date("autosave")} \xB7 \uC784\uC2DC ${date("manual")}`;
-      if (this.titleEl) this.titleEl.textContent = this.s.draft.name || "\uC774\uB984 \uC5C6\uB294 \uC774\uC57C\uAE30";
+      const state = this.syncDirtyCache(fieldHint);
+      const isDirty = this.s.targetId ? state.anyDirty : this.started;
+      this.statusEl.textContent = `${isDirty ? "\uC6D0\uACE0 \uD3B8\uC9D1 \uC911" : "\uBCC0\uACBD \uC5C6\uC74C"} \xB7 \uC790\uB3D9 \uC800\uC7A5 ${date("autosave")} \xB7 \uC784\uC2DC \uC800\uC7A5 ${date("manual")}`;
+      if (this.mobileStatusEl) this.mobileStatusEl.textContent = `${isDirty ? "\uD3B8\uC9D1 \uC911" : "\uBCC0\uACBD \uC5C6\uC74C"} \xB7 \uC790\uB3D9 ${date("autosave")} \xB7 \uC784\uC2DC ${date("manual")}`;
+      if (this.titleEl) {
+        this.titleEl.textContent = this.s.draft.name || "\uC774\uB984 \uC5C6\uB294 \uC774\uC57C\uAE30";
+        this.titleEl.title = this.s.draft.name || "";
+      }
+      if (this.mobileTitleEl) {
+        this.mobileTitleEl.textContent = this.s.draft.name || "\uBD07\uBE4C\uB354";
+        this.mobileTitleEl.title = this.s.draft.name || "";
+      }
       const undoBar = this.root?.querySelector(".undo-bar");
       if (undoBar) undoBar.hidden = !this.undoAvailable();
-      const changed = this.changedTabs();
+      this.refreshCandidateCards();
+      const changed = state.changedTabs;
       for (const item of this.root?.querySelectorAll(".navitem[data-tab]") ?? []) {
         const tab = item.dataset.tab, count = item.querySelector(".navcount");
         if (count) count.textContent = tab === "lorebook" ? this.s.draft.globalLore?.length ?? 0 : tab === "regex" ? this.s.draft.customscript?.length ?? 0 : "";
@@ -20907,7 +21045,7 @@ ${lines.join("\n")}`;
       }
     }
     changedTabs() {
-      const base = this.s.base ?? editable(blankCharacter()), draft = editable(this.s.draft);
+      const base = this.s.base ?? BLANK_EDITABLE, draft = this.s.draft;
       return new Set(Object.entries(TAB_FIELDS).filter(([, fields]) => fields.some((f) => !equal(base[f], draft[f]))).map(([tab]) => tab));
     }
     jobStatus() {
@@ -20978,25 +21116,15 @@ ${lines.join("\n")}`;
         h(
           "div",
           { class: "mobile-switch" },
-          this.b("\uC6D0\uACE0", () => {
-            this.view = "editor";
-            this.render();
-          }, "small", { "aria-pressed": this.view === "editor" }),
-          this.b("\uB300\uD654", () => {
-            this.view = "chat";
-            this.render();
-          }, "small", { "aria-pressed": this.view === "chat" })
+          this.b("\uC6D0\uACE0", () => this.setView("editor"), "small", { "aria-pressed": this.view === "editor", "data-view-btn": "editor" }),
+          this.b("\uB300\uD654", () => this.setView("chat"), "small", { "aria-pressed": this.view === "chat", "data-view-btn": "chat" })
         )
       );
       this.editor = h("section", { class: "editor", "aria-label": "\uC81C\uC791 \uC6D0\uACE0" });
-      const sidebar = h("nav", { class: "sidebar", "aria-label": "\uC6D0\uACE0 \uAD6C\uC131" }, h("span", { class: "eyebrow" }, "MANUSCRIPT"), TABS.map(([id, name, short], i) => this.b([h("span", { class: "navnum" }, String(i + 1).padStart(2, "0")), h("span", { class: "navlabel" }, short ?? name), h("span", { class: "navmeta" }, h("span", { class: "navdot", title: "\uC6D0\uBCF8\uACFC \uB2E4\uB978 \uB0B4\uC6A9\uC774 \uC788\uC2B5\uB2C8\uB2E4", "aria-label": "\uBCC0\uACBD\uB428" }), h("span", { class: "navcount" }, ""))], () => {
-        s.tab = id;
-        if (Object.hasOwn(TASKS, id)) this.task = id;
-        this.view = "editor";
-        this.navigate();
-        this.render();
-      }, "navitem", { "aria-current": s.tab === id ? "page" : null, "data-tab": id })), h("div", { class: "sidefoot muted" }, "\uB300\uD654\uB85C \uAD6C\uC0C1\uD558\uACE0,\n\uC6D0\uACE0\uB85C \uAD6C\uCCB4\uD654\uD558\uC138\uC694.", h("p", { style: "margin-top:10px" }, `v${VERSION} \xB7 3\uBD84 \uC790\uB3D9 \uC800\uC7A5`)));
+      const sidebar = h("nav", { class: "sidebar", "aria-label": "\uC6D0\uACE0 \uAD6C\uC131" }, h("span", { class: "eyebrow" }, "MANUSCRIPT"), TABS.map(([id, name, short], i) => this.b([h("span", { class: "navnum" }, String(i + 1).padStart(2, "0")), h("span", { class: "navlabel" }, short ?? name), h("span", { class: "navmeta" }, h("span", { class: "navdot", title: "\uC6D0\uBCF8\uACFC \uB2E4\uB978 \uB0B4\uC6A9\uC774 \uC788\uC2B5\uB2C8\uB2E4", "aria-label": "\uBCC0\uACBD\uB428" }), h("span", { class: "navcount" }, ""))], () => this.switchTab(id), "navitem", { "aria-current": s.tab === id ? "page" : null, "data-tab": id })), h("div", { class: "sidefoot muted" }, "\uB300\uD654\uB85C \uAD6C\uC0C1\uD558\uACE0,\n\uC6D0\uACE0\uB85C \uAD6C\uCCB4\uD654\uD558\uC138\uC694.", h("p", { style: "margin-top:10px" }, `v${VERSION} \xB7 3\uBD84 \uC790\uB3D9 \uC800\uC7A5`)));
+      this.sidebarEl = sidebar;
       const chat = this.renderChat();
+      this.chatEl = chat;
       const trackOverflow = () => {
         sidebar.dataset.overflow = String(sidebar.scrollLeft + sidebar.clientWidth < sidebar.scrollWidth - 1);
       };
@@ -21005,10 +21133,8 @@ ${lines.join("\n")}`;
       this.workspace = h("div", { class: "workspace", "data-view": this.view }, sidebar, this.editor, chat);
       if (this.job) header.append(h("span", { class: "warn", role: "status" }, "\uC751\uB2F5 \uCC98\uB9AC \uC911 \xB7 \uD3B8\uC9D1 \uC7A0\uAE08"), this.b("\uC694\uCCAD \uCDE8\uC18C", () => this.cancelRequest(), "danger small", { "data-action": "cancel-request" }));
       this.mobileStatusEl = h("span", { class: "mobile-status", "aria-live": "polite" });
-      const mobileTop = h("header", { class: "mobile-top" }, h("div", { class: "mobile-title" }, h("strong", { class: "document-name", title: s.draft.name }, s.draft.name || "\uBD07\uBE4C\uB354"), this.mobileStatusEl), ...["editor", "chat"].map((view) => this.b(view === "editor" ? "\uC6D0\uACE0" : "\uB300\uD654", () => {
-        this.view = view;
-        this.render();
-      }, "", { "aria-pressed": this.view === view })), this.job ? this.b("\uCDE8\uC18C", () => this.cancelRequest(), "danger small", { "data-action": "cancel-request", "aria-label": "\uC694\uCCAD \uCDE8\uC18C" }) : this.b("\u2630", () => this.showMobileMenu(header, tools), "", { "aria-label": "\uC791\uC5C5 \uBA54\uB274" }));
+      this.mobileTitleEl = h("strong", { class: "document-name", title: s.draft.name || "" }, s.draft.name || "\uBD07\uBE4C\uB354");
+      const mobileTop = h("header", { class: "mobile-top" }, h("div", { class: "mobile-title" }, this.mobileTitleEl, this.mobileStatusEl), ...["editor", "chat"].map((view) => this.b(view === "editor" ? "\uC6D0\uACE0" : "\uB300\uD654", () => this.setView(view), "", { "aria-pressed": this.view === view, "data-view-btn": view })), this.job ? this.b("\uCDE8\uC18C", () => this.cancelRequest(), "danger small", { "data-action": "cancel-request", "aria-label": "\uC694\uCCAD \uCDE8\uC18C" }) : this.b("\u2630", () => this.showMobileMenu(header, tools), "", { "aria-label": "\uC791\uC5C5 \uBA54\uB274" }));
       this.root.replaceChildren(header, tools, mobileTop, this.workspace);
       this.renderEditor();
       this.status();
@@ -21018,15 +21144,126 @@ ${lines.join("\n")}`;
       this.doc.defaultView?.requestAnimationFrame?.(() => this.sidebarOverflow?.());
       this.renderedMobile = !!this.doc.defaultView?.matchMedia?.("(max-width: 840px)").matches;
     }
+    setView(view) {
+      if (this.view === "chat" && view !== "chat" && this.messagesEl?.isConnected) {
+        this._savedChatScroll = {
+          scrollTop: this.messagesEl.scrollTop,
+          wasAtBottom: this.messagesEl.scrollHeight - this.messagesEl.scrollTop - this.messagesEl.clientHeight <= 24
+        };
+      }
+      this.view = view;
+      if (!this.workspace?.isConnected) {
+        this.render();
+        return;
+      }
+      this.workspace.dataset.view = view;
+      for (const btn of this.root?.querySelectorAll("[data-view-btn]") ?? []) {
+        btn.setAttribute("aria-pressed", String(btn.dataset.viewBtn === view));
+      }
+      if (view === "chat") {
+        queueMicrotask(() => {
+          if (this.view !== "chat") return;
+          this.fitRequestInput();
+          const pending = this._pendingChatLayout;
+          this._pendingChatLayout = null;
+          this._savedChatScroll = null;
+          if (pending && this.messagesEl?.isConnected) {
+            if (pending.autoScroll) this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+            else if (Number.isFinite(pending.restoreScrollTop)) this.messagesEl.scrollTop = pending.restoreScrollTop;
+          }
+        });
+      }
+    }
+    refreshCandidateCards() {
+      if (!this.chatEl?.isConnected) return;
+      for (const card of this.chatEl.querySelectorAll(".candidate")) {
+        if (!card._candidate || !card._refs) continue;
+        const stale = !this.candidateValid(card._candidate);
+        card._refs.pill.textContent = stale ? "\uC6D0\uACE0\uAC00 \uBCC0\uACBD\uB428" : "\uAC80\uD1A0 \uB300\uAE30";
+        card._refs.applyBtn.disabled = stale || !!this.job;
+        card._refs.staleWarn.hidden = !stale;
+      }
+    }
+    switchTab(id) {
+      const s = this.s;
+      const prevTask = this.task;
+      s.tab = id;
+      if (Object.hasOwn(TASKS, id)) this.task = id;
+      if (!this.workspace?.isConnected) {
+        this.view = "editor";
+        this.navigate();
+        this.render();
+        return;
+      }
+      for (const item of this.sidebarEl?.querySelectorAll(".navitem[data-tab]") ?? []) {
+        if (item.dataset.tab === id) item.setAttribute("aria-current", "page");
+        else item.removeAttribute("aria-current");
+      }
+      this.setView("editor");
+      this.navigate();
+      this.renderEditor();
+      if (this.task !== prevTask) this.renderChatOnly({ preserveScroll: true });
+      this.sidebarOverflow?.();
+    }
+    renderChatOnly({ preserveScroll = false } = {}) {
+      if (!this.chatEl?.isConnected) {
+        this.render();
+        return;
+      }
+      const hiddenMobileChat = !!this.doc.defaultView?.matchMedia?.("(max-width: 840px)")?.matches && this.view !== "chat";
+      const prevMsgs = this.messagesEl;
+      const prevScrollTop = hiddenMobileChat && this._savedChatScroll ? this._savedChatScroll.scrollTop : prevMsgs?.scrollTop ?? 0;
+      const prevLen = this._renderedThreadLen ?? 0;
+      const wasAtBottom = hiddenMobileChat && this._savedChatScroll ? this._savedChatScroll.wasAtBottom : prevMsgs ? prevMsgs.scrollHeight - prevMsgs.scrollTop - prevMsgs.clientHeight <= 24 : true;
+      const autoScroll = !preserveScroll || this.s.thread.length > prevLen || wasAtBottom;
+      const nextChat = this.renderChat({ autoScroll, restoreScrollTop: autoScroll ? null : prevScrollTop });
+      this.chatEl.replaceWith(nextChat);
+      this.chatEl = nextChat;
+      this.jobStatus();
+      this.lockRequestEditors();
+    }
     renderBudgetCard(container) {
       const h = this.h.bind(this);
       const card = h("section", { class: "budget-card", "aria-label": "\uC601\uAD6C \uD1A0\uD070 \uBC0F \uC6A9\uB7C9 \uCD94\uC815" });
+      this.budgetCardEl = card;
       this.fillBudgetCard(card);
       container.append(card);
     }
     fillBudgetCard(card) {
       if (!card || !this.s?.draft) return;
       const h = this.h.bind(this);
+      if (!card._refs) {
+        const permVal = h("strong", {});
+        const condLabel = h("span", { class: "muted" });
+        const condVal = h("strong", {});
+        const budgetLabel = h("span", { class: "muted" });
+        const budgetVal = h("strong", {});
+        const greetLabel = h("span", { class: "muted" });
+        const greetVal = h("strong", {});
+        const barFill = h("div", { class: "budget-bar-fill" });
+        const barWrap = h("div", { class: "budget-bar" }, barFill);
+        const foot = h("p", { class: "muted" });
+        card.replaceChildren(
+          h(
+            "div",
+            { class: "row between" },
+            h("strong", {}, "\uC601\uAD6C \uD504\uB86C\uD504\uD2B8 \xB7 \uB85C\uC5B4\uBD81 \uC6A9\uB7C9 \uCD94\uC815 (\uADFC\uC0AC\uCE58)"),
+            h("span", { class: "muted" }, "\uC2E4\uC81C \uD1A0\uD06C\uB098\uC774\uC800 \uACB0\uACFC\uC640 \uB2E4\uB97C \uC218 \uC788\uC74C")
+          ),
+          h(
+            "div",
+            { class: "budget-grid" },
+            h("div", { class: "budget-stat" }, h("span", { class: "muted" }, "\uC601\uAD6C \uD504\uB86C\uD504\uD2B8(\uD56D\uC0C1 \uD65C\uC131 \uD3EC\uD568)"), permVal),
+            h("div", { class: "budget-stat" }, condLabel, condVal),
+            h("div", { class: "budget-stat" }, budgetLabel, budgetVal),
+            h("div", { class: "budget-stat" }, greetLabel, greetVal)
+          ),
+          barWrap,
+          foot
+        );
+        card._refs = { permVal, condLabel, condVal, budgetLabel, budgetVal, greetLabel, greetVal, barWrap, barFill, foot };
+      }
+      const r = card._refs;
       const b = estimateCharacterBudget(this.s.draft);
       const zeroBudget = b.loreBudget === 0;
       const loreUsed = b.alwaysActiveLore.tokens + b.conditionalLore.tokens;
@@ -21035,26 +21272,24 @@ ${lines.join("\n")}`;
       const barW = zeroBudget ? loreUsed > 0 ? 100 : 0 : pct !== null ? Math.min(100, pct) : 0;
       const budgetText = zeroBudget ? "0 (\uC608\uC0B0 \uC5C6\uC74C)" : pct !== null ? `${pct}%` : "\uC81C\uD55C \uC5C6\uC74C";
       const showBar = zeroBudget && loreUsed > 0 || pct !== null;
-      card.replaceChildren(
-        h(
-          "div",
-          { class: "row between" },
-          h("strong", {}, "\uC601\uAD6C \uD504\uB86C\uD504\uD2B8 \xB7 \uB85C\uC5B4\uBD81 \uC6A9\uB7C9 \uCD94\uC815 (\uADFC\uC0AC\uCE58)"),
-          h("span", { class: "muted" }, "\uC2E4\uC81C \uD1A0\uD06C\uB098\uC774\uC800 \uACB0\uACFC\uC640 \uB2E4\uB97C \uC218 \uC788\uC74C")
-        ),
-        h(
-          "div",
-          { class: "budget-grid" },
-          h("div", { class: "budget-stat" }, h("span", { class: "muted" }, "\uC601\uAD6C \uD504\uB86C\uD504\uD2B8(\uD56D\uC0C1 \uD65C\uC131 \uD3EC\uD568)"), h("strong", {}, `~${b.totalPermanentTokens.toLocaleString("ko-KR")}\uD1A0\uD070 (${b.totalPermanentChars.toLocaleString("ko-KR")}\uC790)`)),
-          h("div", { class: "budget-stat" }, h("span", { class: "muted" }, `\uC870\uAC74\uBD80 \uB85C\uC5B4\uBD81 (${b.conditionalLoreCount}\uAC1C)`), h("strong", {}, `~${b.conditionalLore.tokens.toLocaleString("ko-KR")}\uD1A0\uD070`)),
-          h("div", { class: "budget-stat" }, h("span", { class: "muted" }, `\uB85C\uC5B4\uBD81 \uC608\uC0B0 \uB300\uBE44 (${b.loreBudget.toLocaleString("ko-KR")})`), h("strong", {}, budgetText)),
-          h("div", { class: "budget-stat" }, h("span", { class: "muted" }, `\uCCAB \uBA54\uC2DC\uC9C0 / \uB300\uCCB4 ${b.greetings.alternateCount}\uAC1C`), h("strong", {}, `~${b.greetings.firstTokens.toLocaleString("ko-KR")} / ~${b.greetings.alternateTokens.toLocaleString("ko-KR")}\uD1A0\uD070`))
-        ),
-        showBar ? h("div", { class: "budget-bar", title: `\uC804\uCCB4 \uB85C\uC5B4\uBD81 \uCD94\uC815\uCE58 / tokenBudget (${budgetText})` }, h("div", { class: "budget-bar-fill" + (over ? " over" : ""), style: `width:${barW}%` })) : null,
-        h("p", { class: "muted" }, `\uD56D\uC0C1 \uD65C\uC131 ${b.alwaysActiveLoreCount}\uAC1C \xB7 \uC870\uAC74\uBD80 ${b.conditionalLoreCount}\uAC1C \xB7 \uC228\uAE40(enabled:false) ${b.disabledLoreCount}\uAC1C \xB7 \uD655\uB9600% ${b.zeroProbLoreCount}\uAC1C \xB7 \uD3F4\uB354 ${b.folderCount}\uAC1C | \uBE44\uC601\uAD6C(\uC815\uADDC\uC2DD OUT ${b.scripts.regexOutChars.toLocaleString("ko-KR")}\uC790 \xB7 \uBC31\uADF8\uB77C\uC6B4\uB4DC ${b.scripts.backgroundChars.toLocaleString("ko-KR")}\uC790 \xB7 Lua ${b.scripts.luaChars.toLocaleString("ko-KR")}\uC790)`)
-      );
+      r.permVal.textContent = `~${b.totalPermanentTokens.toLocaleString("ko-KR")}\uD1A0\uD070 (${b.totalPermanentChars.toLocaleString("ko-KR")}\uC790)`;
+      r.condLabel.textContent = `\uC870\uAC74\uBD80 \uB85C\uC5B4\uBD81 (${b.conditionalLoreCount}\uAC1C)`;
+      r.condVal.textContent = `~${b.conditionalLore.tokens.toLocaleString("ko-KR")}\uD1A0\uD070`;
+      r.budgetLabel.textContent = `\uB85C\uC5B4\uBD81 \uC608\uC0B0 \uB300\uBE44 (${b.loreBudget.toLocaleString("ko-KR")})`;
+      r.budgetVal.textContent = budgetText;
+      r.greetLabel.textContent = `\uCCAB \uBA54\uC2DC\uC9C0 / \uB300\uCCB4 ${b.greetings.alternateCount}\uAC1C`;
+      r.greetVal.textContent = `~${b.greetings.firstTokens.toLocaleString("ko-KR")} / ~${b.greetings.alternateTokens.toLocaleString("ko-KR")}\uD1A0\uD070`;
+      r.barWrap.hidden = !showBar;
+      r.barWrap.title = `\uC804\uCCB4 \uB85C\uC5B4\uBD81 \uCD94\uC815\uCE58 / tokenBudget (${budgetText})`;
+      r.barFill.classList.toggle("over", over);
+      r.barFill.style.width = `${barW}%`;
+      r.foot.textContent = `\uD56D\uC0C1 \uD65C\uC131 ${b.alwaysActiveLoreCount}\uAC1C \xB7 \uC870\uAC74\uBD80 ${b.conditionalLoreCount}\uAC1C \xB7 \uC228\uAE40(enabled:false) ${b.disabledLoreCount}\uAC1C \xB7 \uD655\uB9600% ${b.zeroProbLoreCount}\uAC1C \xB7 \uD3F4\uB354 ${b.folderCount}\uAC1C | \uBE44\uC601\uAD6C(\uC815\uADDC\uC2DD OUT ${b.scripts.regexOutChars.toLocaleString("ko-KR")}\uC790 \xB7 \uBC31\uADF8\uB77C\uC6B4\uB4DC ${b.scripts.backgroundChars.toLocaleString("ko-KR")}\uC790 \xB7 Lua ${b.scripts.luaChars.toLocaleString("ko-KR")}\uC790)`;
     }
     refreshBudgetCards() {
+      if (this.budgetCardEl?.isConnected) {
+        this.fillBudgetCard(this.budgetCardEl);
+        return;
+      }
       for (const card of this.doc?.querySelectorAll?.(".budget-card") ?? []) this.fillBudgetCard(card);
     }
     renderLocalCbsPreview(container, sourceGetter, label) {
@@ -21104,6 +21339,9 @@ ${res.output}` : res.error;
       container.append(h("div", { class: "stack", style: "gap:6px" }, btn, h("p", { class: "muted" }, "\uD638\uC2A4\uD2B8\uC5D0 \uD604\uC7AC \uC5F4\uB824 \uC788\uB294 \uCE90\uB9AD\uD130\xB7\uCC44\uD305 \uBB38\uB9E5 \uAE30\uC900\uC73C\uB85C CBS\uB97C \uD14D\uC2A4\uD2B8\uB85C\uB9CC \uD655\uC778\uD569\uB2C8\uB2E4(\uC800\uC7A5\uD558\uC9C0 \uC54A\uC740 \uC6D0\uACE0\uC640 \uB2E4\uB97C \uC218 \uC788\uC74C \xB7 HTML \uBBF8\uB80C\uB354\uB9C1)."), out));
     }
     renderEditor() {
+      clearTimeout(this.budgetTimer);
+      this.budgetTimer = null;
+      this.budgetCardEl = null;
       const h = this.h.bind(this), s = this.s;
       const title = TABS.find(([id]) => id === s.tab)?.[1] ?? "\uC81C\uC791 \uB178\uD2B8";
       const hint = {
@@ -21253,8 +21491,8 @@ ${res.output}` : res.error;
     editorAction(host, task) {
       host.append(this.h("div", { class: "row" }, this.b("LLM\uACFC " + TASKS[task].label + " \uB2E4\uB4EC\uAE30", () => {
         this.task = task;
-        this.view = "chat";
-        this.render();
+        this.setView("chat");
+        this.renderChatOnly({ preserveScroll: true });
         this.requestInput?.focus();
       }), this.b("\uD504\uB86C\uD504\uD2B8", () => this.showPrompt(task), "small")));
     }
@@ -21287,7 +21525,7 @@ ${res.output}` : res.error;
           const base = s.draft.loreSettings && typeof s.draft.loreSettings === "object" ? { ...s.draft.loreSettings } : { scanDepth: 5, tokenBudget: 99999, recursiveScanning: false, fullWordMatching: false };
           base[key2] = val;
           s.draft.loreSettings = base;
-          this.touch();
+          this.touch(true, "loreSettings");
         };
         host.append(
           h(
@@ -21393,7 +21631,7 @@ ${res.output}` : res.error;
       else {
         const change = (key2, value) => {
           item[key2] = value;
-          this.touch();
+          this.touch(true, field, { debounceBudget: lore && (key2 === "content" || key2 === "key" || key2 === "secondkey" || key2 === "comment") });
         };
         const folderOptions = () => {
           const blocked = new Set(isLoreFolder(item) ? [selected, ...descendants(selected)] : []);
@@ -21866,7 +22104,7 @@ ${res.output}` : res.error;
       this.s.deletedTailStash.push({ msg: removed, suspendedIds });
       this.editingLastUser = false;
       this.touch(false);
-      this.render();
+      this.renderChatOnly();
       this.toast(`\uB9C8\uC9C0\uB9C9 \uB300\uD654\uB97C \uC0AD\uC81C\uD588\uC2B5\uB2C8\uB2E4(\uD655\uC815 \uC804 \xB7 \uBCF5\uAD6C \uAC00\uB2A5 ${this.s.deletedTailStash.length}\uAC74).`);
     }
     restoreLastDeleted() {
@@ -21879,7 +22117,7 @@ ${res.output}` : res.error;
         if (c) delete c.suspended;
       }
       this.touch(false);
-      this.render();
+      this.renderChatOnly();
     }
     restoreAllDeleted() {
       const stash = this.s.deletedTailStash ?? [];
@@ -21893,7 +22131,7 @@ ${res.output}` : res.error;
         }
       }
       this.touch(false);
-      this.render();
+      this.renderChatOnly();
     }
     async commitDeleted() {
       if (this.job) return;
@@ -21904,7 +22142,7 @@ ${res.output}` : res.error;
       this.touch(false);
       if (this.started) await this.saveSlot("autosave").catch(() => {
       });
-      this.render();
+      this.renderChatOnly({ preserveScroll: true });
       if (count) this.toast(`\uB300\uD654 ${count}\uAC74 \uC0AD\uC81C\uB97C \uD655\uC815\uD588\uC2B5\uB2C8\uB2E4.`);
     }
     startEditLastUser() {
@@ -21915,7 +22153,7 @@ ${res.output}` : res.error;
       this.editingLastUserText = String(last.content ?? "");
       this.editingLastUserImages = clone(last.images ?? []);
       this.editingLastUserFiles = clone(last.files ?? []);
-      this.render();
+      this.renderChatOnly({ preserveScroll: true });
       this.doc.querySelector(".user-edit-textarea")?.focus?.();
     }
     async submitResend({ popCount, task, text, images, files, scope }) {
@@ -22007,7 +22245,7 @@ ${res.output}` : res.error;
               if (!next) return this.toast("\uBE44\uC5B4 \uC788\uB294 \uC694\uC57D\uC740 \uC800\uC7A5\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uC694\uC57D \uD574\uC81C\uB97C \uC0AC\uC6A9\uD558\uC138\uC694.", true);
               s.compaction = { ...comp, summary: next, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
               this.touch(false);
-              this.render();
+              this.renderChatOnly({ preserveScroll: true });
               this.toast("\uB204\uC801 \uC694\uC57D\uC744 \uC218\uC815\uD588\uC2B5\uB2C8\uB2E4.");
             }, "small primary"),
             this.b("\uCD94\uAC00 \uC694\uC57D", () => this.compactChat(), "small"),
@@ -22015,7 +22253,7 @@ ${res.output}` : res.error;
               if (!await this.confirm("\uB204\uC801 \uC694\uC57D\uC744 \uD574\uC81C\uD560\uAE4C\uC694?", "\uB300\uD654 \uC6D0\uBB38\uC740 \uADF8\uB300\uB85C \uC720\uC9C0\uB418\uBA70 \uB2E4\uC74C \uC694\uCCAD\uBD80\uD130 \uC804\uCCB4 \uAE30\uB85D \uAE30\uC900\uC73C\uB85C \uBCF4\uB0C5\uB2C8\uB2E4.")) return;
               s.compaction = null;
               this.touch(false);
-              this.render();
+              this.renderChatOnly({ preserveScroll: true });
             }, "small danger")
           )
         )
@@ -22032,7 +22270,14 @@ ${res.output}` : res.error;
         popup.replaceChildren();
         return;
       }
-      const items = filterMentions(buildMentionCatalog(this.s), trigger.query, 10);
+      const loreKey = (this.s.loreIncluded ?? []).map((v) => v ? "1" : "0").join("");
+      const gen = this.s.draftGen ?? 0;
+      let cat = this._mentionCatalogCache;
+      if (!cat || cat.sessionId !== this.s.sessionId || cat.draftRef !== this.s.draft || cat.draftGen !== gen || cat.loreKey !== loreKey) {
+        cat = { sessionId: this.s.sessionId, draftRef: this.s.draft, draftGen: gen, loreKey, catalog: buildMentionCatalog(this.s) };
+        this._mentionCatalogCache = cat;
+      }
+      const items = filterMentions(cat.catalog, trigger.query, 10);
       if (!items.length) {
         this.mentionState = null;
         popup.hidden = true;
@@ -22096,8 +22341,9 @@ ${res.output}` : res.error;
       this.charCounterEl.textContent = `${len.toLocaleString("ko-KR")}\uC790`;
       this.charCounterEl.classList.toggle("warn-text", len > this.settings.maxInputChars * 0.8);
     }
-    renderChat() {
+    renderChat(options = {}) {
       const h = this.h.bind(this), s = this.s;
+      this._renderedThreadLen = s.thread.length;
       const panel = h("aside", { class: "conversation", "aria-label": "LLM \uC81C\uC791 \uB300\uD654" });
       panel.addEventListener("dragover", (e) => {
         if (!this.job) {
@@ -22130,7 +22376,7 @@ ${res.output}` : res.error;
               this.s.candidates = this.s.candidates.filter((c) => !c.suspended);
               this.editingLastUser = false;
               this.touch(false);
-              this.render();
+              this.renderChatOnly();
             }
           }, "ghost small", { "data-action": "clear-chat" })
         )
@@ -22154,7 +22400,7 @@ ${res.output}` : res.error;
           actions.append(
             this.b(message.rawView ? "\uC11C\uC2DD \uBCF4\uAE30" : "\uC6D0\uBB38 \uBCF4\uAE30", () => {
               message.rawView = !message.rawView;
-              this.render();
+              this.renderChatOnly({ preserveScroll: true });
             }, "msg-act"),
             h("button", { type: "button", class: "msg-act", onclick: (e) => this.copyText(message.content, e.currentTarget) }, "\uBCF5\uC0AC")
           );
@@ -22180,7 +22426,7 @@ ${res.output}` : res.error;
               this.submitEditedLastUser().catch((err2) => this.toast(err2.message, true));
             } else if (e.key === "Escape") {
               this.editingLastUser = false;
-              this.render();
+              this.renderChatOnly({ preserveScroll: true });
             }
           });
           const chips = h(
@@ -22188,11 +22434,11 @@ ${res.output}` : res.error;
             { class: "user-edit-chips" },
             ...this.editingLastUserImages.map((img) => h("span", { class: "edit-chip" }, `\u{1F5BC}\uFE0F ${img.name}`, h("button", { type: "button", onclick: () => {
               this.editingLastUserImages = this.editingLastUserImages.filter((x) => x.id !== img.id);
-              this.render();
+              this.renderChatOnly({ preserveScroll: true });
             } }, "\xD7"))),
             ...this.editingLastUserFiles.map((f) => h("span", { class: "edit-chip" }, `\u{1F4C4} ${f.name}`, h("button", { type: "button", onclick: () => {
               this.editingLastUserFiles = this.editingLastUserFiles.filter((x) => x.id !== f.id);
-              this.render();
+              this.renderChatOnly({ preserveScroll: true });
             } }, "\xD7")))
           );
           row.append(h("div", { class: "bubble editing" }, h(
@@ -22205,20 +22451,26 @@ ${res.output}` : res.error;
               { class: "row", style: "justify-content:flex-end" },
               this.b("\uCDE8\uC18C", () => {
                 this.editingLastUser = false;
-                this.render();
+                this.renderChatOnly({ preserveScroll: true });
               }, "small ghost"),
               this.b("\uC218\uC815 \uD6C4 \uC7AC\uC1A1\uC2E0", () => this.submitEditedLastUser(), "small primary")
             )
           )));
         } else if (message.role === "assistant" && !message.error && !message.rawView) {
-          const bubble = h("div", { class: "bubble" });
-          try {
-            renderMarkdown(this.doc, bubble, message.content, { onCopy: (code, btn) => this.copyText(code, btn) });
-          } catch {
-            bubble.classList.add("plain");
-            bubble.textContent = message.content;
+          const cached = this.mdCache.get(message);
+          if (cached && cached.content === message.content && cached.doc === this.doc) {
+            row.append(cached.node);
+          } else {
+            const bubble = h("div", { class: "bubble" });
+            try {
+              renderMarkdown(this.doc, bubble, message.content, { onCopy: (code, btn) => this.copyText(code, btn) });
+            } catch {
+              bubble.classList.add("plain");
+              bubble.textContent = message.content;
+            }
+            this.mdCache.set(message, { content: message.content, doc: this.doc, node: bubble });
+            row.append(bubble);
           }
-          row.append(bubble);
         } else {
           row.append(h("div", { class: "bubble" + (message.error ? " error" : " plain") }, message.content));
         }
@@ -22240,7 +22492,7 @@ ${res.output}` : res.error;
             this.s.requestImages ??= {};
             this.s.requestImages[this.task] = combined;
             this.touch(false);
-            this.render();
+            this.renderChatOnly({ preserveScroll: true });
           }, "small"));
         }
         if (message.files?.length) {
@@ -22259,7 +22511,7 @@ ${res.output}` : res.error;
             this.s.requestFiles ??= {};
             this.s.requestFiles[this.task] = combined;
             this.touch(false);
-            this.render();
+            this.renderChatOnly({ preserveScroll: true });
           }, "small"));
         }
         if (message.raw) row.append(h("details", {}, h("summary", {}, "\uC751\uB2F5 \uC6D0\uBB38"), h("pre", { class: "diff" }, message.raw)));
@@ -22271,21 +22523,27 @@ ${res.output}` : res.error;
       }
       for (const candidate of s.candidates.filter((c) => !c.status && !c.suspended)) {
         const stale = !this.candidateValid(candidate);
+        const pill = h("span", { class: "pill" }, stale ? "\uC6D0\uACE0\uAC00 \uBCC0\uACBD\uB428" : "\uAC80\uD1A0 \uB300\uAE30");
+        const applyBtn = this.b("\uC6D0\uACE0\uC5D0 \uC801\uC6A9", () => this.applyCandidate(candidate), "primary small", { disabled: stale, "data-action": "apply-candidate" });
+        const staleWarn = h("p", { class: "warn" }, "\uC694\uCCAD \uC774\uD6C4 \uC6D0\uACE0\xB7\uD504\uB86C\uD504\uD2B8\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uC774 \uC81C\uC548\uC740 \uC801\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uD604\uC7AC \uC6D0\uACE0\uB85C \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.");
+        staleWarn.hidden = !stale;
         const card = h(
           "article",
           { class: "candidate" },
-          h("div", { class: "row between" }, h("strong", {}, "\uC6D0\uACE0 \uC218\uC815\uC548"), h("span", { class: "pill" }, stale ? "\uC6D0\uACE0\uAC00 \uBCC0\uACBD\uB428" : "\uAC80\uD1A0 \uB300\uAE30")),
+          h("div", { class: "row between" }, h("strong", {}, "\uC6D0\uACE0 \uC218\uC815\uC548"), pill),
           h("p", { class: "muted" }, candidate.label),
           candidate.missing?.length ? h("p", { class: "warn" }, `\uBE60\uC9C4 \uD56D\uBAA9 ${candidate.missing.length}\uAC1C \xB7 \uBCF8\uBB38 \uBE14\uB85D\uC774 \uC624\uC9C0 \uC54A\uC544 \uC774 \uC218\uC815\uC548\uC5D0 \uC5C6\uC2B5\uB2C8\uB2E4: ` + candidate.missing.join(", ")) : null,
           this.diffView(candidate),
-          h("div", { class: "row" }, this.b("\uC6D0\uACE0\uC5D0 \uC801\uC6A9", () => this.applyCandidate(candidate), "primary small", { disabled: stale, "data-action": "apply-candidate" }), this.b("\uD3D0\uAE30", () => {
+          h("div", { class: "row" }, applyBtn, this.b("\uD3D0\uAE30", () => {
             candidate.status = "discarded";
             delete candidate.before;
             this.touch(false);
-            this.render();
+            this.renderChatOnly({ preserveScroll: true });
           }, "small")),
-          stale ? h("p", { class: "warn" }, "\uC694\uCCAD \uC774\uD6C4 \uC6D0\uACE0\xB7\uD504\uB86C\uD504\uD2B8\uAC00 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4. \uC774 \uC81C\uC548\uC740 \uC801\uC6A9\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uD604\uC7AC \uC6D0\uACE0\uB85C \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.") : null
+          staleWarn
         );
+        card._candidate = candidate;
+        card._refs = { pill, applyBtn, staleWarn };
         messages.append(card);
       }
       if (this.undoAvailable()) messages.append(h("div", { class: "undo-bar row between" }, h("span", { class: "muted" }, "\uC801\uC6A9\uD568 \xB7 " + s.undo.label), this.b("\uC801\uC6A9 \uB418\uB3CC\uB9AC\uAE30", () => this.undoApplied(), "small", { "data-action": "undo-candidate", title: "\uBC29\uAE08 \uC801\uC6A9\uD55C \uC218\uC815\uC548\uC744 \uC801\uC6A9 \uC804 \uC6D0\uACE0\uB85C \uB418\uB3CC\uB9BD\uB2C8\uB2E4. \uC774\uD6C4 \uC6D0\uACE0\uB97C \uD3B8\uC9D1\uD558\uBA74 \uB418\uB3CC\uB9B4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." })));
@@ -22365,7 +22623,7 @@ ${res.output}` : res.error;
       });
       const taskSelect = this.select(this.task, Object.entries(TASKS).map(([k, v]) => [k, v.label]), (v) => {
         this.task = v;
-        this.render();
+        this.renderChatOnly({ preserveScroll: true });
       }, "LLM \uC694\uCCAD \uC885\uB958");
       const model = this.select(this.settings.model, [["submodel", "\uBCF4\uC870 \uBAA8\uB378"], ["model", "\uBA54\uC778 \uBAA8\uB378"], ["otherAx", "\uAE30\uD0C0 \uBAA8\uB378 (otherAx)"]], async (v) => {
         this.settings.model = v;
@@ -22386,19 +22644,20 @@ ${res.output}` : res.error;
         s.preset.mode = v;
         this.presetChanged();
         if (v === "preset" && !s.preset.preset) {
-          s.tab = "preset";
-          this.view = "editor";
+          this.switchTab("preset");
+          this.renderChatOnly({ preserveScroll: true });
+        } else {
+          this.renderChatOnly({ preserveScroll: true });
         }
-        this.render();
       }, "\uC694\uCCAD \uAD6C\uC131");
       const summaryOnly = this.task === "workshop" ? this.check("\uC6D0\uACE0 \uC804\uCCB4 \uB300\uC2E0 \uC694\uC57D\uB9CC \uBCF4\uB0B4\uAE30 \xB7 \uC124\uACC4 \uB17C\uC758\uC6A9, \uAE30\uC874 \uBCF8\uBB38\uC758 \uBD80\uBD84\uD3B8\uC9D1\uC740 \uBD88\uAC00", s.workshopSummary === true, (v) => {
         s.workshopSummary = v;
         this.touch(false);
-        this.render();
+        this.renderChatOnly({ preserveScroll: true });
       }) : this.check("\uB2E4\uB978 \uC601\uC5ED \uCC38\uACE0\uC790\uB8CC\uB294 \uC694\uC57D\uB9CC \uBCF4\uB0B4\uAE30 \xB7 \uD604\uC7AC \uC791\uC5C5 \uC6D0\uACE0\uB294 \uC804\uCCB4 \uC720\uC9C0, \uC785\uB825 \uD1A0\uD070 \uC808\uAC10", s.referenceSummary === true, (v) => {
         s.referenceSummary = v;
         this.touch(false);
-        this.render();
+        this.renderChatOnly({ preserveScroll: true });
       });
       const requestSettings = h("div", { class: "request-settings", "data-open": "false" });
       const toggleLabel = TASKS[this.task].label + " \u25BE";
@@ -22429,9 +22688,16 @@ ${res.output}` : res.error;
         this.jobEl
       ), this.mentionPopupEl);
       queueMicrotask(() => {
-        this.fitRequestInput();
         this.updateCharCounter();
-        messages.scrollTop = messages.scrollHeight;
+        const hiddenMobileChat = !!this.doc.defaultView?.matchMedia?.("(max-width: 840px)")?.matches && this.view !== "chat";
+        if (hiddenMobileChat) {
+          this._pendingChatLayout = { autoScroll: options.autoScroll !== false, restoreScrollTop: options.restoreScrollTop ?? null };
+          return;
+        }
+        this._pendingChatLayout = null;
+        this.fitRequestInput();
+        if (options.autoScroll !== false) messages.scrollTop = messages.scrollHeight;
+        else if (Number.isFinite(options.restoreScrollTop)) messages.scrollTop = options.restoreScrollTop;
       });
       return panel;
     }
@@ -23273,6 +23539,8 @@ ${auditPrompt}` : auditPrompt;
       this.s = session;
       this.s.preset = preset;
       this.editingLastUser = false;
+      this._savedChatScroll = null;
+      this._pendingChatLayout = null;
       if (session.requestSettings) {
         const p = session.requestSettings;
         if (VALID_MODELS.includes(p.model)) this.settings.model = p.model;

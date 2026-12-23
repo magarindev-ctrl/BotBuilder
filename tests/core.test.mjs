@@ -740,3 +740,34 @@ test('Astra Phase 2 audit core fixes: native additionalData conflict/staleness/c
   assert.match(wsPrompt, /alternateGreetings\(\{upsert:\[\{ref:"g0"\|null,text\}\],remove:\["g0"\]\}\)/);
   assert.match(wsPrompt, /backgroundHTML/);
 });
+
+test('v1.3.1 structural equal() matches stable(a) === stable(b) across edge cases and scales cleanly', async () => {
+  const { equal, stable } = await import('../src/core.js');
+  const cases = [
+    [NaN, NaN],
+    [NaN, null],
+    [-0, 0],
+    [undefined, undefined],
+    [undefined, null],
+    [{ a: undefined }, {}],
+    [{ a: 1, b: 2 }, { b: 2, a: 1 }],
+    [{ a: [1, { x: true, y: 'z' }] }, { a: [1, { y: 'z', x: true }] }],
+    [{ a: [1, 2] }, { a: [2, 1] }],
+    [{ a: 1 }, { a: 1, b: 2 }],
+    ['abc', 'abd'],
+    [true, false],
+    [[], {}],
+    [null, {}],
+    [{ a: NaN }, { a: null }],
+    [{ a: -0 }, { a: 0 }],
+  ];
+  for (const [a, b] of cases) {
+    assert.equal(equal(a, b), stable(a) === stable(b), `mismatch for ${String(a)} vs ${String(b)}`);
+  }
+  const d1 = blankCharacter();
+  d1.globalLore = Array.from({ length: 120 }, (_, i) => ({ comment: `항목 ${i}`, key: `k${i}`, content: '본문 '.repeat(40), insertorder: i }));
+  const d2 = clone(d1);
+  assert.equal(equal(d1, d2), true);
+  d2.globalLore[119].content += '!';
+  assert.equal(equal(d1, d2), false);
+});

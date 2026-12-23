@@ -45,6 +45,14 @@ const TAB_FIELDS = {
   greeting: ['firstMessage', 'alternateGreetings'],
   assets: ['image', 'additionalAssets', 'emotionImages', 'viewScreen', 'ccAssets'],
 };
+const BLANK_EDITABLE = editable(blankCharacter());
+const FIELD_SET = new Set(FIELDS);
+const FIELD_TO_TAB = Object.fromEntries(Object.entries(TAB_FIELDS).flatMap(([tab, fields]) => fields.map((f) => [f, tab])));
+const BUDGET_FIELDS = new Set([
+  'desc', 'personality', 'scenario', 'additionalText', 'replaceGlobalNote', 'postHistoryInstructions',
+  'systemPrompt', 'exampleMessage', 'depth_prompt', 'globalLore', 'loreSettings',
+  'firstMessage', 'alternateGreetings', 'customscript', 'backgroundHTML', 'triggerscript',
+]);
 export const AUTOSAVE_KEYS = ['autosave', 'autosave-1', 'autosave-2'];
 const SLOT_NAMES = { autosave: '자동 저장 · 최근', 'autosave-1': '자동 저장 · 1회 전', 'autosave-2': '자동 저장 · 2회 전', manual: '수동 임시 저장' };
 const fieldNames = {
@@ -138,7 +146,7 @@ export class Workshop {
     assert(previous.length + files.length <= REQUEST_IMAGE_MAX, '이미지는 요청당 최대 4장까지 첨부할 수 있습니다.');
     if (!files.length) return;
     this.imageLoading = true;
-    this.render();
+    this.renderChatOnly({ preserveScroll: true });
     try {
       const added = [];
       for (const file of files) added.push(await readRequestImage(file, this.doc));
@@ -149,7 +157,7 @@ export class Workshop {
       this.touch(false);
     } finally {
       this.imageLoading = false;
-      this.render();
+      this.renderChatOnly({ preserveScroll: true });
     }
   }
   async addRequestFiles(files) {
@@ -159,7 +167,7 @@ export class Workshop {
     assert(previous.length + files.length <= MAX_REQUEST_FILES, `텍스트·코드 파일은 요청당 최대 ${MAX_REQUEST_FILES}개까지 첨부할 수 있습니다.`);
     if (!files.length) return;
     this.imageLoading = true;
-    this.render();
+    this.renderChatOnly({ preserveScroll: true });
     try {
       const added = [];
       for (const file of files) added.push(await readRequestFile(file));
@@ -170,7 +178,7 @@ export class Workshop {
       this.touch(false);
     } finally {
       this.imageLoading = false;
-      this.render();
+      this.renderChatOnly({ preserveScroll: true });
     }
   }
   async handleDroppedFiles(fileList) {
@@ -234,7 +242,7 @@ export class Workshop {
         if (this.job || this.imageLoading) return;
         session.requestImages[task] = requestImages(session, task).filter((item) => item.id !== image.id);
         this.touch(false);
-        this.render();
+        this.renderChatOnly({ preserveScroll: true });
       }, 'small', { disabled: !!this.imageLoading })));
     host.append(previews);
     return host;
@@ -253,7 +261,7 @@ export class Workshop {
             if (this.job || this.imageLoading) return;
             session.requestFiles[task] = requestFiles(session, task).filter((item) => item.id !== file.id);
             this.touch(false);
-            this.render();
+            this.renderChatOnly({ preserveScroll: true });
           },
         }, '×')));
     }
@@ -296,7 +304,11 @@ export class Workshop {
     this.ioBusy = false; this.job = null; this.hostInfo = null; this.notifier = null;
     this.view = 'editor'; this.task = 'workshop'; this.scopeOnly = false; this.storageQueue = Promise.resolve();
     this.editingLastUser = false; this.editingLastUserText = ''; this.editingLastUserImages = []; this.editingLastUserFiles = [];
-    this.mentionState = null; this.mdCache = new Map();
+    this.mentionState = null; this.mdCache = new WeakMap();
+    this._dirtyCache = null; this._mentionCatalogCache = null;
+    this.budgetCardEl = null; this.budgetTimer = null;
+    this.chatEl = null; this.sidebarEl = null; this._renderedThreadLen = 0;
+    this.mobileTitleEl = null; this._pendingChatLayout = null; this._savedChatScroll = null;
   }
   h(tag, props = {}, ...children) {
     const e = this.doc.createElement(tag);
@@ -314,12 +326,31 @@ export class Workshop {
     const e = this.h('button', { type: 'button', class: kind, ...props }, label);
     e.addEventListener('click', () => this.runButton(e, action)); return e;
   }
-  async runButton(button, action) {
+  runButton(button, action) {
     if (button.disabled) return;
-    const previous = [...button.childNodes]; button.disabled = true;
-    button.replaceChildren(this.h('span', { class: 'spinner', 'aria-hidden': 'true' }), this.doc.createTextNode('작업 중'));
-    try { await tick(); await action(); } catch (error) { this.toast(error.message, true); }
-    finally { button.replaceChildren(...previous); button.disabled = false; }
+    let result;
+    try {
+      result = action();
+    } catch (error) {
+      this.toast(error.message, true);
+      return;
+    }
+    if (!result || typeof result.then !== 'function') return;
+    const previous = [...button.childNodes];
+    let swapped = false;
+    button.disabled = true;
+    const timer = setTimeout(() => {
+      if (!button.isConnected) return;
+      swapped = true;
+      button.replaceChildren(this.h('span', { class: 'spinner', 'aria-hidden': 'true' }), this.doc.createTextNode('작업 중'));
+    }, 60);
+    return Promise.resolve(result)
+      .catch((error) => { this.toast(error.message, true); })
+      .finally(() => {
+        clearTimeout(timer);
+        if (swapped) button.replaceChildren(...previous);
+        button.disabled = false;
+      });
   }
   field(label, value, onInput, options = {}) {
     const tag = options.tag ?? 'textarea', { tag: _, ...extra } = options;
@@ -335,19 +366,71 @@ export class Workshop {
     const e = this.h('input', { type: 'checkbox', checked }); e.addEventListener('change', () => change(e.checked));
     return this.h('label', { class: 'row muted' }, e, label);
   }
-  touch(draft = true) {
+  syncDirtyCache(fieldHint = null) {
+    const base = this.s.base ?? BLANK_EDITABLE;
+    const draft = this.s.draft;
+    const gen = this.s.draftGen ?? 0;
+    const cache = this._dirtyCache;
+    if (cache && cache.sessionId === this.s.sessionId && cache.baseRef === base && cache.draftRef === draft) {
+      if (cache.draftGen === gen) return cache;
+      if (fieldHint && FIELD_SET.has(fieldHint) && cache.draftGen === gen - 1) {
+        const nextDirty = !equal(base[fieldHint], draft[fieldHint]);
+        cache.fieldDirty.set(fieldHint, nextDirty);
+        const tab = FIELD_TO_TAB[fieldHint];
+        if (tab) {
+          const tabDirty = TAB_FIELDS[tab].some((f) => cache.fieldDirty.get(f));
+          if (tabDirty) cache.changedTabs.add(tab);
+          else cache.changedTabs.delete(tab);
+        }
+        if (nextDirty) cache.anyDirty = true;
+        else {
+          cache.anyDirty = false;
+          for (const v of cache.fieldDirty.values()) if (v) { cache.anyDirty = true; break; }
+        }
+        cache.draftGen = gen;
+        return cache;
+      }
+    }
+    const fieldDirty = new Map();
+    let anyDirty = false;
+    for (const f of FIELDS) {
+      const d = !equal(base[f], draft[f]);
+      fieldDirty.set(f, d);
+      if (d) anyDirty = true;
+    }
+    const changedTabs = new Set();
+    for (const [tab, fields] of Object.entries(TAB_FIELDS)) {
+      if (fields.some((f) => fieldDirty.get(f))) changedTabs.add(tab);
+    }
+    const next = { sessionId: this.s.sessionId, baseRef: base, draftRef: draft, draftGen: gen, fieldDirty, changedTabs, anyDirty };
+    this._dirtyCache = next;
+    return next;
+  }
+  touch(draft = true, fieldHint = null, options = {}) {
     this.started = true; this.serial++;
     if (draft) {
       this.s.revision++;
       this.s.draftGen = (this.s.draftGen ?? 0) + 1;
-      this.refreshBudgetCards();
+      if (this.budgetCardEl?.isConnected && (!fieldHint || BUDGET_FIELDS.has(fieldHint))) {
+        clearTimeout(this.budgetTimer);
+        if (options.debounceBudget) {
+          this.budgetTimer = setTimeout(() => { this.budgetTimer = null; this.refreshBudgetCards(); }, 120);
+        } else {
+          this.budgetTimer = null;
+          this.refreshBudgetCards();
+        }
+      }
     }
-    this.status();
+    this.status(draft ? fieldHint : null);
   }
   navigate() { if (this.started) this.serial++; this.status(); }
-  setField(key, value) { this.s.draft[key] = value; this.touch(); }
+  setField(key, value) { this.s.draft[key] = value; this.touch(true, key); }
   presetChanged() { this.s.promptRevision++; this.touch(false); }
-  dirty() { return this.s.targetId ? !equal(this.s.base, editable(this.s.draft)) : this.started; }
+  dirty() {
+    if (!this.s.targetId) return this.started;
+    const base = this.s.base, draft = this.s.draft;
+    return FIELDS.some((f) => !equal(base[f], draft[f]));
+  }
   toast(message, bad = false) {
     this.toastEl?.remove(); clearTimeout(this.toastTimer);
     const toast = this.h('div', { class: 'toast' + (bad ? ' bad' : ''), role: bad ? 'alert' : 'status' }, this.h('span', { class: 'toast-text' }, message));
@@ -466,6 +549,13 @@ export class Workshop {
     clearInterval(this.autoTimer);
     clearInterval(this.elapsedTimer);
     clearTimeout(this.toastTimer);
+    clearTimeout(this.budgetTimer);
+    this.budgetTimer = null;
+    this._pendingChatLayout = null;
+    this._savedChatScroll = null;
+    this.mdCache = new WeakMap();
+    this._dirtyCache = null;
+    this._mentionCatalogCache = null;
     this.themeMedia?.removeEventListener('change', this.themeListener);
     this.layoutMedia?.removeEventListener?.('change', this.layoutListener);
     this.cancelRequest('플러그인이 종료되어 요청을 중단했습니다.');
@@ -504,15 +594,19 @@ export class Workshop {
     this.status();
   }
   async autosave() { if (this.started && this.serial !== this.autoSerial) await this.saveSlot('autosave'); }
-  status() {
+  status(fieldHint = null) {
     if (!this.statusEl) return;
     const date = key => this.slots[key]?.savedAt ? new Date(this.slots[key].savedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : '없음';
-    this.statusEl.textContent = `${this.dirty() ? '원고 편집 중' : '변경 없음'} · 자동 저장 ${date('autosave')} · 임시 저장 ${date('manual')}`;
-    if (this.mobileStatusEl) this.mobileStatusEl.textContent = `${this.dirty() ? '편집 중' : '변경 없음'} · 자동 ${date('autosave')} · 임시 ${date('manual')}`;
-    if (this.titleEl) this.titleEl.textContent = this.s.draft.name || '이름 없는 이야기';
+    const state = this.syncDirtyCache(fieldHint);
+    const isDirty = this.s.targetId ? state.anyDirty : this.started;
+    this.statusEl.textContent = `${isDirty ? '원고 편집 중' : '변경 없음'} · 자동 저장 ${date('autosave')} · 임시 저장 ${date('manual')}`;
+    if (this.mobileStatusEl) this.mobileStatusEl.textContent = `${isDirty ? '편집 중' : '변경 없음'} · 자동 ${date('autosave')} · 임시 ${date('manual')}`;
+    if (this.titleEl) { this.titleEl.textContent = this.s.draft.name || '이름 없는 이야기'; this.titleEl.title = this.s.draft.name || ''; }
+    if (this.mobileTitleEl) { this.mobileTitleEl.textContent = this.s.draft.name || '봇빌더'; this.mobileTitleEl.title = this.s.draft.name || ''; }
     const undoBar = this.root?.querySelector('.undo-bar');
     if (undoBar) undoBar.hidden = !this.undoAvailable();
-    const changed = this.changedTabs();
+    this.refreshCandidateCards();
+    const changed = state.changedTabs;
     for (const item of this.root?.querySelectorAll('.navitem[data-tab]') ?? []) {
       const tab = item.dataset.tab, count = item.querySelector('.navcount');
       if (count) count.textContent = tab === 'lorebook' ? this.s.draft.globalLore?.length ?? 0 : tab === 'regex' ? this.s.draft.customscript?.length ?? 0 : '';
@@ -520,7 +614,7 @@ export class Workshop {
     }
   }
   changedTabs() {
-    const base = this.s.base ?? editable(blankCharacter()), draft = editable(this.s.draft);
+    const base = this.s.base ?? BLANK_EDITABLE, draft = this.s.draft;
     return new Set(Object.entries(TAB_FIELDS).filter(([, fields]) => fields.some(f => !equal(base[f], draft[f]))).map(([tab]) => tab));
   }
   jobStatus() {
@@ -577,27 +671,21 @@ export class Workshop {
         this.b('다른 형식 내보내기', () => this.showExportDialog(), 'small', { 'data-action': 'export-other' }),
         this.b(s.targetId ? '캐릭터에 저장' : '새 캐릭터로 저장', () => this.saveHost(), 'primary')),
       h('div', { class: 'mobile-switch' },
-        this.b('원고', () => { this.view = 'editor'; this.render(); }, 'small', { 'aria-pressed': this.view === 'editor' }),
-        this.b('대화', () => { this.view = 'chat'; this.render(); }, 'small', { 'aria-pressed': this.view === 'chat' })));
+        this.b('원고', () => this.setView('editor'), 'small', { 'aria-pressed': this.view === 'editor', 'data-view-btn': 'editor' }),
+        this.b('대화', () => this.setView('chat'), 'small', { 'aria-pressed': this.view === 'chat', 'data-view-btn': 'chat' })));
     this.editor = h('section', { class: 'editor', 'aria-label': '제작 원고' });
-    const sidebar = h('nav', { class: 'sidebar', 'aria-label': '원고 구성' }, h('span', { class: 'eyebrow' }, 'MANUSCRIPT'), TABS.map(([id, name, short], i) => this.b([h('span', { class: 'navnum' }, String(i + 1).padStart(2, '0')), h('span', { class: 'navlabel' }, short ?? name), h('span', { class: 'navmeta' }, h('span', { class: 'navdot', title: '원본과 다른 내용이 있습니다', 'aria-label': '변경됨' }), h('span', { class: 'navcount' }, ''))], () => {
-      s.tab = id;
-      if (Object.hasOwn(TASKS, id)) this.task = id;
-      this.view = 'editor';
-      this.navigate();
-      this.render();
-    }, 'navitem', { 'aria-current': s.tab === id ? 'page' : null, 'data-tab': id })), h('div', { class: 'sidefoot muted' }, '대화로 구상하고,\n원고로 구체화하세요.', h('p', { style: 'margin-top:10px' }, `v${VERSION} · 3분 자동 저장`)));
+    const sidebar = h('nav', { class: 'sidebar', 'aria-label': '원고 구성' }, h('span', { class: 'eyebrow' }, 'MANUSCRIPT'), TABS.map(([id, name, short], i) => this.b([h('span', { class: 'navnum' }, String(i + 1).padStart(2, '0')), h('span', { class: 'navlabel' }, short ?? name), h('span', { class: 'navmeta' }, h('span', { class: 'navdot', title: '원본과 다른 내용이 있습니다', 'aria-label': '변경됨' }), h('span', { class: 'navcount' }, ''))], () => this.switchTab(id), 'navitem', { 'aria-current': s.tab === id ? 'page' : null, 'data-tab': id })), h('div', { class: 'sidefoot muted' }, '대화로 구상하고,\n원고로 구체화하세요.', h('p', { style: 'margin-top:10px' }, `v${VERSION} · 3분 자동 저장`)));
+    this.sidebarEl = sidebar;
     const chat = this.renderChat();
+    this.chatEl = chat;
     const trackOverflow = () => { sidebar.dataset.overflow = String(sidebar.scrollLeft + sidebar.clientWidth < sidebar.scrollWidth - 1); };
     sidebar.addEventListener('scroll', trackOverflow, { passive: true });
     this.sidebarOverflow = trackOverflow;
     this.workspace = h('div', { class: 'workspace', 'data-view': this.view }, sidebar, this.editor, chat);
     if (this.job) header.append(h('span', { class: 'warn', role: 'status' }, '응답 처리 중 · 편집 잠금'), this.b('요청 취소', () => this.cancelRequest(), 'danger small', { 'data-action': 'cancel-request' }));
     this.mobileStatusEl = h('span', { class: 'mobile-status', 'aria-live': 'polite' });
-    const mobileTop = h('header', { class: 'mobile-top' }, h('div', { class: 'mobile-title' }, h('strong', { class: 'document-name', title: s.draft.name }, s.draft.name || '봇빌더'), this.mobileStatusEl), ...['editor', 'chat'].map((view) => this.b(view === 'editor' ? '원고' : '대화', () => {
-      this.view = view;
-      this.render();
-    }, '', { 'aria-pressed': this.view === view })), this.job ? this.b('취소', () => this.cancelRequest(), 'danger small', { 'data-action': 'cancel-request', 'aria-label': '요청 취소' }) : this.b('☰', () => this.showMobileMenu(header, tools), '', { 'aria-label': '작업 메뉴' }));
+    this.mobileTitleEl = h('strong', { class: 'document-name', title: s.draft.name || '' }, s.draft.name || '봇빌더');
+    const mobileTop = h('header', { class: 'mobile-top' }, h('div', { class: 'mobile-title' }, this.mobileTitleEl, this.mobileStatusEl), ...['editor', 'chat'].map((view) => this.b(view === 'editor' ? '원고' : '대화', () => this.setView(view), '', { 'aria-pressed': this.view === view, 'data-view-btn': view })), this.job ? this.b('취소', () => this.cancelRequest(), 'danger small', { 'data-action': 'cancel-request', 'aria-label': '요청 취소' }) : this.b('☰', () => this.showMobileMenu(header, tools), '', { 'aria-label': '작업 메뉴' }));
     this.root.replaceChildren(header, tools, mobileTop, this.workspace);
     this.renderEditor();
     this.status();
@@ -607,15 +695,115 @@ export class Workshop {
     this.doc.defaultView?.requestAnimationFrame?.(() => this.sidebarOverflow?.());
     this.renderedMobile = !!this.doc.defaultView?.matchMedia?.('(max-width: 840px)').matches;
   }
+  setView(view) {
+    if (this.view === 'chat' && view !== 'chat' && this.messagesEl?.isConnected) {
+      this._savedChatScroll = {
+        scrollTop: this.messagesEl.scrollTop,
+        wasAtBottom: this.messagesEl.scrollHeight - this.messagesEl.scrollTop - this.messagesEl.clientHeight <= 24,
+      };
+    }
+    this.view = view;
+    if (!this.workspace?.isConnected) { this.render(); return; }
+    this.workspace.dataset.view = view;
+    for (const btn of this.root?.querySelectorAll('[data-view-btn]') ?? []) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.viewBtn === view));
+    }
+    if (view === 'chat') {
+      queueMicrotask(() => {
+        if (this.view !== 'chat') return;
+        this.fitRequestInput();
+        const pending = this._pendingChatLayout;
+        this._pendingChatLayout = null;
+        this._savedChatScroll = null;
+        if (pending && this.messagesEl?.isConnected) {
+          if (pending.autoScroll) this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+          else if (Number.isFinite(pending.restoreScrollTop)) this.messagesEl.scrollTop = pending.restoreScrollTop;
+        }
+      });
+    }
+  }
+  refreshCandidateCards() {
+    if (!this.chatEl?.isConnected) return;
+    for (const card of this.chatEl.querySelectorAll('.candidate')) {
+      if (!card._candidate || !card._refs) continue;
+      const stale = !this.candidateValid(card._candidate);
+      card._refs.pill.textContent = stale ? '원고가 변경됨' : '검토 대기';
+      card._refs.applyBtn.disabled = stale || !!this.job;
+      card._refs.staleWarn.hidden = !stale;
+    }
+  }
+  switchTab(id) {
+    const s = this.s;
+    const prevTask = this.task;
+    s.tab = id;
+    if (Object.hasOwn(TASKS, id)) this.task = id;
+    if (!this.workspace?.isConnected) {
+      this.view = 'editor';
+      this.navigate();
+      this.render();
+      return;
+    }
+    for (const item of this.sidebarEl?.querySelectorAll('.navitem[data-tab]') ?? []) {
+      if (item.dataset.tab === id) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    }
+    this.setView('editor');
+    this.navigate();
+    this.renderEditor();
+    if (this.task !== prevTask) this.renderChatOnly({ preserveScroll: true });
+    this.sidebarOverflow?.();
+  }
+  renderChatOnly({ preserveScroll = false } = {}) {
+    if (!this.chatEl?.isConnected) { this.render(); return; }
+    const hiddenMobileChat = !!this.doc.defaultView?.matchMedia?.('(max-width: 840px)')?.matches && this.view !== 'chat';
+    const prevMsgs = this.messagesEl;
+    const prevScrollTop = hiddenMobileChat && this._savedChatScroll ? this._savedChatScroll.scrollTop : (prevMsgs?.scrollTop ?? 0);
+    const prevLen = this._renderedThreadLen ?? 0;
+    const wasAtBottom = hiddenMobileChat && this._savedChatScroll
+      ? this._savedChatScroll.wasAtBottom
+      : (prevMsgs ? (prevMsgs.scrollHeight - prevMsgs.scrollTop - prevMsgs.clientHeight <= 24) : true);
+    const autoScroll = !preserveScroll || this.s.thread.length > prevLen || wasAtBottom;
+    const nextChat = this.renderChat({ autoScroll, restoreScrollTop: autoScroll ? null : prevScrollTop });
+    this.chatEl.replaceWith(nextChat);
+    this.chatEl = nextChat;
+    this.jobStatus();
+    this.lockRequestEditors();
+  }
   renderBudgetCard(container) {
     const h = this.h.bind(this);
     const card = h('section', { class: 'budget-card', 'aria-label': '영구 토큰 및 용량 추정' });
+    this.budgetCardEl = card;
     this.fillBudgetCard(card);
     container.append(card);
   }
   fillBudgetCard(card) {
     if (!card || !this.s?.draft) return;
     const h = this.h.bind(this);
+    if (!card._refs) {
+      const permVal = h('strong', {});
+      const condLabel = h('span', { class: 'muted' });
+      const condVal = h('strong', {});
+      const budgetLabel = h('span', { class: 'muted' });
+      const budgetVal = h('strong', {});
+      const greetLabel = h('span', { class: 'muted' });
+      const greetVal = h('strong', {});
+      const barFill = h('div', { class: 'budget-bar-fill' });
+      const barWrap = h('div', { class: 'budget-bar' }, barFill);
+      const foot = h('p', { class: 'muted' });
+      card.replaceChildren(
+        h('div', { class: 'row between' },
+          h('strong', {}, '영구 프롬프트 · 로어북 용량 추정 (근사치)'),
+          h('span', { class: 'muted' }, '실제 토크나이저 결과와 다를 수 있음')),
+        h('div', { class: 'budget-grid' },
+          h('div', { class: 'budget-stat' }, h('span', { class: 'muted' }, '영구 프롬프트(항상 활성 포함)'), permVal),
+          h('div', { class: 'budget-stat' }, condLabel, condVal),
+          h('div', { class: 'budget-stat' }, budgetLabel, budgetVal),
+          h('div', { class: 'budget-stat' }, greetLabel, greetVal)),
+        barWrap,
+        foot);
+      card._refs = { permVal, condLabel, condVal, budgetLabel, budgetVal, greetLabel, greetVal, barWrap, barFill, foot };
+    }
+    const r = card._refs;
     const b = estimateCharacterBudget(this.s.draft);
     const zeroBudget = b.loreBudget === 0;
     const loreUsed = b.alwaysActiveLore.tokens + b.conditionalLore.tokens;
@@ -624,19 +812,21 @@ export class Workshop {
     const barW = zeroBudget ? (loreUsed > 0 ? 100 : 0) : (pct !== null ? Math.min(100, pct) : 0);
     const budgetText = zeroBudget ? '0 (예산 없음)' : (pct !== null ? `${pct}%` : '제한 없음');
     const showBar = (zeroBudget && loreUsed > 0) || pct !== null;
-    card.replaceChildren(
-      h('div', { class: 'row between' },
-        h('strong', {}, '영구 프롬프트 · 로어북 용량 추정 (근사치)'),
-        h('span', { class: 'muted' }, '실제 토크나이저 결과와 다를 수 있음')),
-      h('div', { class: 'budget-grid' },
-        h('div', { class: 'budget-stat' }, h('span', { class: 'muted' }, '영구 프롬프트(항상 활성 포함)'), h('strong', {}, `~${b.totalPermanentTokens.toLocaleString('ko-KR')}토큰 (${b.totalPermanentChars.toLocaleString('ko-KR')}자)`)),
-        h('div', { class: 'budget-stat' }, h('span', { class: 'muted' }, `조건부 로어북 (${b.conditionalLoreCount}개)`), h('strong', {}, `~${b.conditionalLore.tokens.toLocaleString('ko-KR')}토큰`)),
-        h('div', { class: 'budget-stat' }, h('span', { class: 'muted' }, `로어북 예산 대비 (${b.loreBudget.toLocaleString('ko-KR')})`), h('strong', {}, budgetText)),
-        h('div', { class: 'budget-stat' }, h('span', { class: 'muted' }, `첫 메시지 / 대체 ${b.greetings.alternateCount}개`), h('strong', {}, `~${b.greetings.firstTokens.toLocaleString('ko-KR')} / ~${b.greetings.alternateTokens.toLocaleString('ko-KR')}토큰`))),
-      showBar ? h('div', { class: 'budget-bar', title: `전체 로어북 추정치 / tokenBudget (${budgetText})` }, h('div', { class: 'budget-bar-fill' + (over ? ' over' : ''), style: `width:${barW}%` })) : null,
-      h('p', { class: 'muted' }, `항상 활성 ${b.alwaysActiveLoreCount}개 · 조건부 ${b.conditionalLoreCount}개 · 숨김(enabled:false) ${b.disabledLoreCount}개 · 확률0% ${b.zeroProbLoreCount}개 · 폴더 ${b.folderCount}개 | 비영구(정규식 OUT ${b.scripts.regexOutChars.toLocaleString('ko-KR')}자 · 백그라운드 ${b.scripts.backgroundChars.toLocaleString('ko-KR')}자 · Lua ${b.scripts.luaChars.toLocaleString('ko-KR')}자)`));
+    r.permVal.textContent = `~${b.totalPermanentTokens.toLocaleString('ko-KR')}토큰 (${b.totalPermanentChars.toLocaleString('ko-KR')}자)`;
+    r.condLabel.textContent = `조건부 로어북 (${b.conditionalLoreCount}개)`;
+    r.condVal.textContent = `~${b.conditionalLore.tokens.toLocaleString('ko-KR')}토큰`;
+    r.budgetLabel.textContent = `로어북 예산 대비 (${b.loreBudget.toLocaleString('ko-KR')})`;
+    r.budgetVal.textContent = budgetText;
+    r.greetLabel.textContent = `첫 메시지 / 대체 ${b.greetings.alternateCount}개`;
+    r.greetVal.textContent = `~${b.greetings.firstTokens.toLocaleString('ko-KR')} / ~${b.greetings.alternateTokens.toLocaleString('ko-KR')}토큰`;
+    r.barWrap.hidden = !showBar;
+    r.barWrap.title = `전체 로어북 추정치 / tokenBudget (${budgetText})`;
+    r.barFill.classList.toggle('over', over);
+    r.barFill.style.width = `${barW}%`;
+    r.foot.textContent = `항상 활성 ${b.alwaysActiveLoreCount}개 · 조건부 ${b.conditionalLoreCount}개 · 숨김(enabled:false) ${b.disabledLoreCount}개 · 확률0% ${b.zeroProbLoreCount}개 · 폴더 ${b.folderCount}개 | 비영구(정규식 OUT ${b.scripts.regexOutChars.toLocaleString('ko-KR')}자 · 백그라운드 ${b.scripts.backgroundChars.toLocaleString('ko-KR')}자 · Lua ${b.scripts.luaChars.toLocaleString('ko-KR')}자)`;
   }
   refreshBudgetCards() {
+    if (this.budgetCardEl?.isConnected) { this.fillBudgetCard(this.budgetCardEl); return; }
     for (const card of this.doc?.querySelectorAll?.('.budget-card') ?? []) this.fillBudgetCard(card);
   }
   renderLocalCbsPreview(container, sourceGetter, label) {
@@ -681,6 +871,9 @@ export class Workshop {
     container.append(h('div', { class: 'stack', style: 'gap:6px' }, btn, h('p', { class: 'muted' }, '호스트에 현재 열려 있는 캐릭터·채팅 문맥 기준으로 CBS를 텍스트로만 확인합니다(저장하지 않은 원고와 다를 수 있음 · HTML 미렌더링).'), out));
   }
   renderEditor() {
+    clearTimeout(this.budgetTimer);
+    this.budgetTimer = null;
+    this.budgetCardEl = null;
     const h = this.h.bind(this), s = this.s;
     const title = TABS.find(([id]) => id === s.tab)?.[1] ?? '제작 노트';
     const hint = {
@@ -761,7 +954,7 @@ export class Workshop {
     this.lockRequestEditors();
   }
   editorAction(host, task) {
-    host.append(this.h('div', { class: 'row' }, this.b('LLM과 ' + TASKS[task].label + ' 다듬기', () => { this.task = task; this.view = 'chat'; this.render(); this.requestInput?.focus(); }), this.b('프롬프트', () => this.showPrompt(task), 'small')));
+    host.append(this.h('div', { class: 'row' }, this.b('LLM과 ' + TASKS[task].label + ' 다듬기', () => { this.task = task; this.setView('chat'); this.renderChatOnly({ preserveScroll: true }); this.requestInput?.focus(); }), this.b('프롬프트', () => this.showPrompt(task), 'small')));
   }
   renderList(host, task) {
     const h = this.h.bind(this), s = this.s, lore = task === 'lorebook', field = lore ? 'globalLore' : 'customscript';
@@ -794,7 +987,7 @@ export class Workshop {
           : { scanDepth: 5, tokenBudget: 99999, recursiveScanning: false, fullWordMatching: false };
         base[key] = val;
         s.draft.loreSettings = base;
-        this.touch();
+        this.touch(true, 'loreSettings');
       };
       host.append(
         h('div', { class: 'card stack' },
@@ -857,7 +1050,7 @@ export class Workshop {
     }, 'small'), lore ? this.b('＋ 폴더 추가', () => addEntry(newLoreFolder('새 폴더', targetFolder())), 'small') : null, h('span', { class: 'muted' }, lore ? `${loreCount}개 항목 · 폴더 ${list.length - loreCount}개` : `${list.length}개 항목`), this.listCollapseButton(task, listPane)), listPane);
     if (!item) edit.append(h('div', { class: 'empty' }, '항목을 추가하거나 LLM에게 작성을 요청하세요.'));
     else {
-      const change = (key2, value) => { item[key2] = value; this.touch(); };
+      const change = (key2, value) => { item[key2] = value; this.touch(true, field, { debounceBudget: lore && (key2 === 'content' || key2 === 'key' || key2 === 'secondkey' || key2 === 'comment') }); };
       const folderOptions = () => {
         const blocked = new Set(isLoreFolder(item) ? [selected, ...descendants(selected)] : []);
         return [['', '없음 · 최상위'], ...list.flatMap((x, i) => isLoreFolder(x) && !blocked.has(i) && x.key ? [[x.key, x.comment || `폴더 ${i + 1}`]] : [])];
@@ -1141,7 +1334,7 @@ export class Workshop {
     this.s.deletedTailStash.push({ msg: removed, suspendedIds });
     this.editingLastUser = false;
     this.touch(false);
-    this.render();
+    this.renderChatOnly();
     this.toast(`마지막 대화를 삭제했습니다(확정 전 · 복구 가능 ${this.s.deletedTailStash.length}건).`);
   }
   restoreLastDeleted() {
@@ -1154,7 +1347,7 @@ export class Workshop {
       if (c) delete c.suspended;
     }
     this.touch(false);
-    this.render();
+    this.renderChatOnly();
   }
   restoreAllDeleted() {
     const stash = this.s.deletedTailStash ?? [];
@@ -1168,7 +1361,7 @@ export class Workshop {
       }
     }
     this.touch(false);
-    this.render();
+    this.renderChatOnly();
   }
   async commitDeleted() {
     if (this.job) return;
@@ -1178,7 +1371,7 @@ export class Workshop {
     this.s.candidates = this.s.candidates.filter((c) => !c.suspended);
     this.touch(false);
     if (this.started) await this.saveSlot('autosave').catch(() => {});
-    this.render();
+    this.renderChatOnly({ preserveScroll: true });
     if (count) this.toast(`대화 ${count}건 삭제를 확정했습니다.`);
   }
   startEditLastUser() {
@@ -1189,7 +1382,7 @@ export class Workshop {
     this.editingLastUserText = String(last.content ?? '');
     this.editingLastUserImages = clone(last.images ?? []);
     this.editingLastUserFiles = clone(last.files ?? []);
-    this.render();
+    this.renderChatOnly({ preserveScroll: true });
     this.doc.querySelector('.user-edit-textarea')?.focus?.();
   }
   async submitResend({ popCount, task, text, images, files, scope }) {
@@ -1260,7 +1453,7 @@ export class Workshop {
             if (!next) return this.toast('비어 있는 요약은 저장할 수 없습니다. 요약 해제를 사용하세요.', true);
             s.compaction = { ...comp, summary: next, updatedAt: new Date().toISOString() };
             this.touch(false);
-            this.render();
+            this.renderChatOnly({ preserveScroll: true });
             this.toast('누적 요약을 수정했습니다.');
           }, 'small primary'),
           this.b('추가 요약', () => this.compactChat(), 'small'),
@@ -1268,7 +1461,7 @@ export class Workshop {
             if (!await this.confirm('누적 요약을 해제할까요?', '대화 원문은 그대로 유지되며 다음 요청부터 전체 기록 기준으로 보냅니다.')) return;
             s.compaction = null;
             this.touch(false);
-            this.render();
+            this.renderChatOnly({ preserveScroll: true });
           }, 'small danger'))));
   }
   // --- Mention autocomplete ---
@@ -1277,7 +1470,14 @@ export class Workshop {
     if (!popup || !input) return;
     const trigger = detectMentionTrigger(input.value, input.selectionStart);
     if (!trigger) { this.mentionState = null; popup.hidden = true; popup.replaceChildren(); return; }
-    const items = filterMentions(buildMentionCatalog(this.s), trigger.query, 10);
+    const loreKey = (this.s.loreIncluded ?? []).map((v) => (v ? '1' : '0')).join('');
+    const gen = this.s.draftGen ?? 0;
+    let cat = this._mentionCatalogCache;
+    if (!cat || cat.sessionId !== this.s.sessionId || cat.draftRef !== this.s.draft || cat.draftGen !== gen || cat.loreKey !== loreKey) {
+      cat = { sessionId: this.s.sessionId, draftRef: this.s.draft, draftGen: gen, loreKey, catalog: buildMentionCatalog(this.s) };
+      this._mentionCatalogCache = cat;
+    }
+    const items = filterMentions(cat.catalog, trigger.query, 10);
     if (!items.length) { this.mentionState = null; popup.hidden = true; popup.replaceChildren(); return; }
     const active = Math.min(this.mentionState?.active ?? 0, items.length - 1);
     this.mentionState = { trigger, items, active };
@@ -1324,8 +1524,9 @@ export class Workshop {
     this.charCounterEl.textContent = `${len.toLocaleString('ko-KR')}자`;
     this.charCounterEl.classList.toggle('warn-text', len > this.settings.maxInputChars * 0.8);
   }
-  renderChat() {
+  renderChat(options = {}) {
     const h = this.h.bind(this), s = this.s;
+    this._renderedThreadLen = s.thread.length;
     const panel = h('aside', { class: 'conversation', 'aria-label': 'LLM 제작 대화' });
     // Drag-and-drop for both images and text/code files.
     panel.addEventListener('dragover', (e) => { if (!this.job) { e.preventDefault(); panel.classList.add('drop-active'); } });
@@ -1348,7 +1549,7 @@ export class Workshop {
             this.s.candidates = this.s.candidates.filter((c) => !c.suspended);
             this.editingLastUser = false;
             this.touch(false);
-            this.render();
+            this.renderChatOnly();
           }
         }, 'ghost small', { 'data-action': 'clear-chat' }))));
     const messages = h('div', { class: 'messages', role: 'log', 'aria-label': '제작 대화 기록' });
@@ -1369,7 +1570,7 @@ export class Workshop {
       if (isCompacted) actions.append(h('span', { class: 'compacted-tag' }, '요약됨'));
       if (message.role === 'assistant' && !message.error) {
         actions.append(
-          this.b(message.rawView ? '서식 보기' : '원문 보기', () => { message.rawView = !message.rawView; this.render(); }, 'msg-act'),
+          this.b(message.rawView ? '서식 보기' : '원문 보기', () => { message.rawView = !message.rawView; this.renderChatOnly({ preserveScroll: true }); }, 'msg-act'),
           h('button', { type: 'button', class: 'msg-act', onclick: (e) => this.copyText(message.content, e.currentTarget) }, '복사'));
       }
       if (isLast && message.role === 'user' && !isCompacted && !this.editingLastUser) {
@@ -1386,25 +1587,31 @@ export class Workshop {
         editArea.addEventListener('input', () => { this.editingLastUserText = editArea.value; });
         editArea.addEventListener('keydown', (e) => {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); this.submitEditedLastUser().catch((err) => this.toast(err.message, true)); }
-          else if (e.key === 'Escape') { this.editingLastUser = false; this.render(); }
+          else if (e.key === 'Escape') { this.editingLastUser = false; this.renderChatOnly({ preserveScroll: true }); }
         });
         const chips = h('div', { class: 'user-edit-chips' },
-          ...this.editingLastUserImages.map((img) => h('span', { class: 'edit-chip' }, `🖼️ ${img.name}`, h('button', { type: 'button', onclick: () => { this.editingLastUserImages = this.editingLastUserImages.filter((x) => x.id !== img.id); this.render(); } }, '×'))),
-          ...this.editingLastUserFiles.map((f) => h('span', { class: 'edit-chip' }, `📄 ${f.name}`, h('button', { type: 'button', onclick: () => { this.editingLastUserFiles = this.editingLastUserFiles.filter((x) => x.id !== f.id); this.render(); } }, '×'))));
+          ...this.editingLastUserImages.map((img) => h('span', { class: 'edit-chip' }, `🖼️ ${img.name}`, h('button', { type: 'button', onclick: () => { this.editingLastUserImages = this.editingLastUserImages.filter((x) => x.id !== img.id); this.renderChatOnly({ preserveScroll: true }); } }, '×'))),
+          ...this.editingLastUserFiles.map((f) => h('span', { class: 'edit-chip' }, `📄 ${f.name}`, h('button', { type: 'button', onclick: () => { this.editingLastUserFiles = this.editingLastUserFiles.filter((x) => x.id !== f.id); this.renderChatOnly({ preserveScroll: true }); } }, '×'))));
         row.append(h('div', { class: 'bubble editing' }, h('div', { class: 'user-edit-box' },
           editArea, chips.childNodes.length ? chips : null,
           h('div', { class: 'row', style: 'justify-content:flex-end' },
-            this.b('취소', () => { this.editingLastUser = false; this.render(); }, 'small ghost'),
+            this.b('취소', () => { this.editingLastUser = false; this.renderChatOnly({ preserveScroll: true }); }, 'small ghost'),
             this.b('수정 후 재송신', () => this.submitEditedLastUser(), 'small primary')))));
       } else if (message.role === 'assistant' && !message.error && !message.rawView) {
-        const bubble = h('div', { class: 'bubble' });
-        try {
-          renderMarkdown(this.doc, bubble, message.content, { onCopy: (code, btn) => this.copyText(code, btn) });
-        } catch {
-          bubble.classList.add('plain');
-          bubble.textContent = message.content;
+        const cached = this.mdCache.get(message);
+        if (cached && cached.content === message.content && cached.doc === this.doc) {
+          row.append(cached.node);
+        } else {
+          const bubble = h('div', { class: 'bubble' });
+          try {
+            renderMarkdown(this.doc, bubble, message.content, { onCopy: (code, btn) => this.copyText(code, btn) });
+          } catch {
+            bubble.classList.add('plain');
+            bubble.textContent = message.content;
+          }
+          this.mdCache.set(message, { content: message.content, doc: this.doc, node: bubble });
+          row.append(bubble);
         }
-        row.append(bubble);
       } else {
         row.append(h('div', { class: 'bubble' + (message.error ? ' error' : ' plain') }, message.content));
       }
@@ -1423,7 +1630,7 @@ export class Workshop {
           this.s.requestImages ??= {};
           this.s.requestImages[this.task] = combined;
           this.touch(false);
-          this.render();
+          this.renderChatOnly({ preserveScroll: true });
         }, 'small'));
       }
       if (message.files?.length) {
@@ -1439,7 +1646,7 @@ export class Workshop {
           this.s.requestFiles ??= {};
           this.s.requestFiles[this.task] = combined;
           this.touch(false);
-          this.render();
+          this.renderChatOnly({ preserveScroll: true });
         }, 'small'));
       }
       if (message.raw) row.append(h('details', {}, h('summary', {}, '응답 원문'), h('pre', { class: 'diff' }, message.raw)));
@@ -1451,18 +1658,24 @@ export class Workshop {
     }
     for (const candidate of s.candidates.filter((c) => !c.status && !c.suspended)) {
       const stale = !this.candidateValid(candidate);
+      const pill = h('span', { class: 'pill' }, stale ? '원고가 변경됨' : '검토 대기');
+      const applyBtn = this.b('원고에 적용', () => this.applyCandidate(candidate), 'primary small', { disabled: stale, 'data-action': 'apply-candidate' });
+      const staleWarn = h('p', { class: 'warn' }, '요청 이후 원고·프롬프트가 바뀌었습니다. 이 제안은 적용할 수 없습니다. 현재 원고로 다시 요청하세요.');
+      staleWarn.hidden = !stale;
       const card = h('article', { class: 'candidate' },
-        h('div', { class: 'row between' }, h('strong', {}, '원고 수정안'), h('span', { class: 'pill' }, stale ? '원고가 변경됨' : '검토 대기')),
+        h('div', { class: 'row between' }, h('strong', {}, '원고 수정안'), pill),
         h('p', { class: 'muted' }, candidate.label),
         candidate.missing?.length ? h('p', { class: 'warn' }, `빠진 항목 ${candidate.missing.length}개 · 본문 블록이 오지 않아 이 수정안에 없습니다: ` + candidate.missing.join(', ')) : null,
         this.diffView(candidate),
-        h('div', { class: 'row' }, this.b('원고에 적용', () => this.applyCandidate(candidate), 'primary small', { disabled: stale, 'data-action': 'apply-candidate' }), this.b('폐기', () => {
+        h('div', { class: 'row' }, applyBtn, this.b('폐기', () => {
           candidate.status = 'discarded';
           delete candidate.before;
           this.touch(false);
-          this.render();
+          this.renderChatOnly({ preserveScroll: true });
         }, 'small')),
-        stale ? h('p', { class: 'warn' }, '요청 이후 원고·프롬프트가 바뀌었습니다. 이 제안은 적용할 수 없습니다. 현재 원고로 다시 요청하세요.') : null);
+        staleWarn);
+      card._candidate = candidate;
+      card._refs = { pill, applyBtn, staleWarn };
       messages.append(card);
     }
     if (this.undoAvailable()) messages.append(h('div', { class: 'undo-bar row between' }, h('span', { class: 'muted' }, '적용함 · ' + s.undo.label), this.b('적용 되돌리기', () => this.undoApplied(), 'small', { 'data-action': 'undo-candidate', title: '방금 적용한 수정안을 적용 전 원고로 되돌립니다. 이후 원고를 편집하면 되돌릴 수 없습니다.' })));
@@ -1507,7 +1720,7 @@ export class Workshop {
         if (!this.job) { if (this.settings.notifyOnComplete && this.settings.notifySound) this.notifier?.unlockAudio(); this.sendButton.click(); }
       }
     });
-    const taskSelect = this.select(this.task, Object.entries(TASKS).map(([k, v]) => [k, v.label]), (v) => { this.task = v; this.render(); }, 'LLM 요청 종류');
+    const taskSelect = this.select(this.task, Object.entries(TASKS).map(([k, v]) => [k, v.label]), (v) => { this.task = v; this.renderChatOnly({ preserveScroll: true }); }, 'LLM 요청 종류');
     const model = this.select(this.settings.model, [['submodel', '보조 모델'], ['model', '메인 모델'], ['otherAx', '기타 모델 (otherAx)']], async (v) => {
       this.settings.model = v;
       this.navigate();
@@ -1522,12 +1735,16 @@ export class Workshop {
     const composition = this.select(s.preset.mode, [['direct', '직접 요청'], ['preset', '프리셋 요청']], (v) => {
       s.preset.mode = v;
       this.presetChanged();
-      if (v === 'preset' && !s.preset.preset) { s.tab = 'preset'; this.view = 'editor'; }
-      this.render();
+      if (v === 'preset' && !s.preset.preset) {
+        this.switchTab('preset');
+        this.renderChatOnly({ preserveScroll: true });
+      } else {
+        this.renderChatOnly({ preserveScroll: true });
+      }
     }, '요청 구성');
     const summaryOnly = this.task === 'workshop'
-      ? this.check('원고 전체 대신 요약만 보내기 · 설계 논의용, 기존 본문의 부분편집은 불가', s.workshopSummary === true, (v) => { s.workshopSummary = v; this.touch(false); this.render(); })
-      : this.check('다른 영역 참고자료는 요약만 보내기 · 현재 작업 원고는 전체 유지, 입력 토큰 절감', s.referenceSummary === true, (v) => { s.referenceSummary = v; this.touch(false); this.render(); });
+      ? this.check('원고 전체 대신 요약만 보내기 · 설계 논의용, 기존 본문의 부분편집은 불가', s.workshopSummary === true, (v) => { s.workshopSummary = v; this.touch(false); this.renderChatOnly({ preserveScroll: true }); })
+      : this.check('다른 영역 참고자료는 요약만 보내기 · 현재 작업 원고는 전체 유지, 입력 토큰 절감', s.referenceSummary === true, (v) => { s.referenceSummary = v; this.touch(false); this.renderChatOnly({ preserveScroll: true }); });
     const requestSettings = h('div', { class: 'request-settings', 'data-open': 'false' });
     const toggleLabel = TASKS[this.task].label + ' ▾';
     const settingsToggle = this.b(toggleLabel, () => {
@@ -1554,9 +1771,16 @@ export class Workshop {
       this.b('대화 비우기', () => panel.querySelector('[data-action="clear-chat"]').click(), 'ghost small mobile-clear-chat', { 'aria-label': '대화 비우기' }),
       this.jobEl), this.mentionPopupEl);
     queueMicrotask(() => {
-      this.fitRequestInput();
       this.updateCharCounter();
-      messages.scrollTop = messages.scrollHeight;
+      const hiddenMobileChat = !!this.doc.defaultView?.matchMedia?.('(max-width: 840px)')?.matches && this.view !== 'chat';
+      if (hiddenMobileChat) {
+        this._pendingChatLayout = { autoScroll: options.autoScroll !== false, restoreScrollTop: options.restoreScrollTop ?? null };
+        return;
+      }
+      this._pendingChatLayout = null;
+      this.fitRequestInput();
+      if (options.autoScroll !== false) messages.scrollTop = messages.scrollHeight;
+      else if (Number.isFinite(options.restoreScrollTop)) messages.scrollTop = options.restoreScrollTop;
     });
     return panel;
   }
@@ -2183,6 +2407,8 @@ export class Workshop {
     this.s = session;
     this.s.preset = preset;
     this.editingLastUser = false;
+    this._savedChatScroll = null;
+    this._pendingChatLayout = null;
     if (session.requestSettings) {
       const p = session.requestSettings;
       if (VALID_MODELS.includes(p.model)) this.settings.model = p.model;

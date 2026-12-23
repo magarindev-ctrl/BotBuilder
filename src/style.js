@@ -156,7 +156,7 @@ h4 { font-size: 12.5px; font-weight: 650; color: var(--muted); }
 .list-collapse { margin-left: auto; }
 .preset-block-list { max-height: 560px; overflow: auto; }
 .itemlist { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.listitem { padding: 10px; text-align: left; overflow-wrap: anywhere; min-height: 42px; background: var(--paper); }
+.listitem { padding: 10px; text-align: left; overflow-wrap: anywhere; min-height: 42px; background: var(--paper); contain: layout style; }
 .listitem.active { border-color: var(--brand-line); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .itemlist.lore-request-list {
   display: flex; flex-direction: column; align-self: start;
@@ -218,7 +218,7 @@ h4 { font-size: 12.5px; font-weight: 650; color: var(--muted); }
   flex: 1 1 0; min-height: 0; min-width: 0; overflow: auto; padding: 18px 16px;
   display: flex; flex-direction: column; gap: 16px; overscroll-behavior: contain;
 }
-.message { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex-shrink: 0; }
+.message { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex-shrink: 0; content-visibility: auto; contain-intrinsic-size: auto 96px; }
 .message.user { align-items: flex-end; }
 .msghead { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; }
 .message.user .msghead { justify-content: flex-end; }
@@ -577,7 +577,7 @@ details[open] > summary { margin-bottom: 8px; }
   .mobile-menu-list button { min-height: 46px; }
 }
 
-.budget-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.budget-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; font-size: 12px; contain: layout style; }
 .budget-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
 .budget-stat { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--paper); display: flex; flex-direction: column; gap: 2px; }
 .budget-stat strong { font-size: 13px; color: var(--strong); font-family: var(--mono); }

@@ -2,6 +2,17 @@
 
 버전은 플러그인 헤더(`//@version`)와 같습니다. 리스의 플러그인 업데이트 알림은 이 버전이 올라갈 때만 표시됩니다. 자세한 검증 수치와 미검증 항목은 각 항목과 [docs/verification.md](docs/verification.md)를 보세요.
 
+## 1.3.1 · 2026-12-24
+
+원고나 대화가 커졌을 때의 체감 UI 반응속도 병목 4곳을 최적화했습니다.
+
+- **입력 핫패스 경량화 (`src/core.js`, `src/ui.js`).** `equal(a, b)`를 전체 JSON 직렬화 대신 기존 `stable(a) === stable(b)`와 동일한 의미의 무할당 구조 비교로 교체하고, `BLANK_EDITABLE` 상수 및 증분 `syncDirtyCache`(대화 입력 `touch(false)` 시 $O(1)$ 캐시 히트, `setField` 시 변경된 필드·탭만 갱신)를 도입했습니다.
+- **영구 토큰·예산 카드 제자리 갱신 및 디바운스 (`src/ui.js`).** `.budget-card` DOM을 매번 재생성하지 않고 텍스트·막대 너비만 제자리에서 갱신하며, `tokenBudget` 등 설정값은 즉시 반영하고 로어북 본문·키워드 타이핑은 120ms 디바운스(`destroy()` 시 타이머 해제)로 묶었습니다.
+- **부분 렌더링 분리 (`src/ui.js`).** 탭 전환(`switchTab`), 모바일 원고/대화 전환(`setView`), 대화 전용 조작(`renderChatOnly`: 원문/서식 토글, 첨부 칩, 삭제·복구, 수정안 폐기, 요청 종류/요약 토글, 요약 카드 저장/해제 등)에서 반대편 패널·툴바 재생성을 제거했습니다.
+- **마크다운 말풍선 `WeakMap` 캐시·멘션 카탈로그 캐시·CSS 격리 (`src/ui.js`, `src/style.js`).** 메시지 객체별 마크다운 DOM 노드를 재사용하고, `@` 멘션 카탈로그를 `(sessionId, draft, draftGen, loreIncluded)` 기준으로 캐시했으며, `.message`에 `content-visibility: auto`, `.listitem`·`.budget-card`에 `contain: layout style`을 적용했습니다.
+- **동기 버튼 즉시 실행 (`src/ui.js`).** `runButton`이 비동기 작업이 아닌 단순 UI 버튼에서 `setTimeout(0)` 및 스피너 DOM 교체를 거치지 않고 즉시 실행되도록 바꿨습니다. 비동기 버튼은 중복 클릭 방지를 위해 즉시 비활성화하고 60ms 이상 걸릴 때만 스피너를 표시합니다.
+- 자동 검증 **297개**(26개 테스트 파일) 통과(실패 0). 브라우저 검증(`tools/verify-browser.mjs`)은 현재 환경에 Chromium/Chrome 실행 파일이 없어 미실행이며, 실제 6개 포크·LLM·Dusk Atelier 런타임 왕복은 미검증입니다.
+
 ## 1.3.0 · 2026-12-23
 
 서비스 재개를 맞아 형제 프로젝트 리스헬퍼(`v1.3.10`)에서 봇 제작·대화창 편집·호스트 호환·차분한 UI 기능 12종을 이식했습니다(신규 런타임 의존성 없음, 자율 에이전트 루프·플로팅 위젯 등 공방 범위 밖 기능은 제외).

@@ -1602,6 +1602,159 @@ test('Astra Phase 2 audit UI fixes: chooseCardOrModule completes all formats & c
   } finally { x.close(); }
 });
 
+test('v1.3.1 UI responsiveness: sync buttons, partial renders, markdown cache, in-place budget card & debounce, and dirty cache', async () => {
+  const { clone } = await import('../src/core.js');
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+    // 1. Seed a markdown assistant message and check partial rendering + WeakMap cache.
+    const msg = { id: 'm1', role: 'assistant', task: 'workshop', content: '안녕 **세상**\n\n```lua\nlocal a = 1\n```' };
+    x.app.s.thread.push(msg);
+    x.app.render();
+
+    const headerBefore = doc.querySelector('.topbar');
+    const toolbarBefore = doc.querySelector('.toolbar');
+    const chatBefore = x.app.chatEl;
+    const editorBefore = x.app.editor;
+    const bubbleBefore = doc.querySelector('.message.assistant .bubble');
+
+    // Sync tab switch updates editor only — preserves header, toolbar, and chat panel (task unchanged).
+    doc.querySelector('.navitem[data-tab="assets"]').click();
+    assert.equal(x.app.s.tab, 'assets', 'tab switch executes synchronously');
+    assert.equal(doc.querySelector('.topbar'), headerBefore);
+    assert.equal(doc.querySelector('.toolbar'), toolbarBefore);
+    assert.equal(x.app.chatEl, chatBefore);
+
+    // Sync view toggle changes data-view without replacing editor or chat DOM.
+    doc.querySelector('[data-view-btn="chat"]').click();
+    assert.equal(x.app.workspace.dataset.view, 'chat', 'view toggle executes synchronously');
+    assert.equal(x.app.editor, editorBefore);
+    assert.equal(x.app.chatEl, chatBefore);
+
+    // Chat-only rawView toggle executes synchronously, keeps editor untouched, and reuses cached markdown bubble on return.
+    button(x.dom, '원문 보기').click();
+    assert.equal(msg.rawView, true, 'rawView toggle executes synchronously');
+    assert.equal(x.app.editor, editorBefore);
+    button(x.dom, '서식 보기').click();
+    assert.equal(msg.rawView, false);
+    assert.equal(doc.querySelector('.message.assistant .bubble'), bubbleBefore, 'markdown bubble reused from WeakMap cache');
+
+    // Async button disables immediately to block double-clicks.
+    let resolveAsync;
+    const asyncBtn = x.app.b('비동기테스트', () => new Promise((r) => { resolveAsync = r; }));
+    doc.body.append(asyncBtn);
+    asyncBtn.click();
+    assert.equal(asyncBtn.disabled, true);
+    resolveAsync();
+    await wait();
+    assert.equal(asyncBtn.disabled, false);
+    asyncBtn.remove();
+
+    // 2. Dirty cache stays valid on chat composer touch(false) and updates incrementally on setField.
+    x.app.s.base = editable(clone(x.app.s.draft));
+    x.app.s.targetId = 'c1';
+    x.app.status();
+    const cacheRef = x.app._dirtyCache;
+    let scans = 0;
+    const origSync = x.app.syncDirtyCache.bind(x.app);
+    x.app.syncDirtyCache = (hint) => { scans++; return origSync(hint); };
+    x.app.touch(false);
+    assert.equal(x.app._dirtyCache, cacheRef);
+    assert.equal(scans, 1);
+    x.app.setField('desc', '변경된 설명');
+    assert.equal(x.app._dirtyCache.changedTabs.has('description'), true);
+    assert.equal(x.app._dirtyCache.anyDirty, true);
+    x.app.syncDirtyCache = origSync;
+
+    // 3. In-place budget card keeps DOM nodes across synchronous tokenBudget & debounced lorebook content edits.
+    x.app.switchTab('lorebook');
+    x.app.s.draft.globalLore = [{ comment: 'L', key: 'k', content: 'short' }];
+    x.app.renderEditor();
+    const cardEl = doc.querySelector('.budget-card');
+    const firstStat = cardEl.querySelector('.budget-stat strong');
+    const budInput = doc.querySelector('[aria-label*="tokenBudget"]');
+    budInput.value = '0';
+    budInput.dispatchEvent(new x.dom.window.Event('input'));
+    assert.equal(doc.querySelector('.budget-card'), cardEl);
+    assert.equal(cardEl.querySelector('.budget-stat strong'), firstStat);
+    assert.match(cardEl.textContent, /0 \(예산 없음\)/);
+
+    const bodyInput = doc.querySelector('[aria-label="본문"]');
+    const beforeChars = cardEl.textContent;
+    bodyInput.value = '아주 긴 로어북 본문 '.repeat(40);
+    bodyInput.dispatchEvent(new x.dom.window.Event('input'));
+    assert.ok(x.app.budgetTimer, 'lorebook typing debounces budget refresh');
+    assert.equal(cardEl.textContent, beforeChars, 'not recomputed synchronously during typing');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.notEqual(cardEl.textContent, beforeChars, 'refreshed after debounce window');
+    assert.equal(cardEl.querySelector('.budget-stat strong'), firstStat);
+
+    // Tab switch clears pending budget debounce timer (suggestion fix).
+    bodyInput.value = '탭 전환 전 변경';
+    bodyInput.dispatchEvent(new x.dom.window.Event('input'));
+    assert.ok(x.app.budgetTimer);
+    x.app.switchTab('assets');
+    assert.equal(x.app.budgetTimer, null);
+
+    // 4. Stale candidate card refreshes in-place without rebuilding chat panel (MAJOR fix).
+    x.app.s.candidates.push({
+      id: 'cand-live',
+      sessionId: x.app.s.sessionId,
+      targetId: x.app.s.targetId,
+      revision: x.app.s.revision,
+      promptRevision: x.app.s.promptRevision,
+      draftGen: x.app.s.draftGen ?? 0,
+      before: clone(x.app.s.draft),
+      label: '실시간 테스트 제안',
+      packet: { schemaVersion: 2, task: 'description', data: { text: '제안 설명' } },
+    });
+    x.app.renderChatOnly();
+    const chatAfterCand = x.app.chatEl;
+    assert.equal(doc.querySelector('.candidate .pill').textContent, '검토 대기');
+    assert.equal(doc.querySelector('[data-action="apply-candidate"]').disabled, false);
+    assert.equal(doc.querySelector('.candidate .warn').hidden, true);
+    x.app.setField('desc', '다른 수정');
+    assert.equal(x.app.chatEl, chatAfterCand, 'chat panel kept intact');
+    assert.equal(doc.querySelector('.candidate .pill').textContent, '원고가 변경됨');
+    assert.equal(doc.querySelector('[data-action="apply-candidate"]').disabled, true);
+    assert.equal(doc.querySelector('.candidate .warn').hidden, false);
+
+    // 5. Mobile header title stays synced on rename (MINOR fix).
+    x.app.setField('name', '새 이름');
+    assert.equal(doc.querySelector('.topbar .document-name').textContent, '새 이름');
+    assert.equal(doc.querySelector('.mobile-top .document-name').textContent, '새 이름');
+    assert.equal(doc.querySelector('.mobile-top .document-name').title, '새 이름');
+
+    // 6. Hidden mobile chat preserves pre-hide scroll & updates char counter, deferring layout until setView('chat').
+    const origMatchMedia = x.dom.window.matchMedia;
+    x.dom.window.matchMedia = (q) => q.includes('max-width: 840px') ? { matches: true, addEventListener() {}, removeEventListener() {} } : origMatchMedia(q);
+    x.app.setView('chat');
+    Object.defineProperty(x.app.messagesEl, 'scrollHeight', { value: 600, configurable: true });
+    Object.defineProperty(x.app.messagesEl, 'clientHeight', { value: 200, configurable: true });
+    x.app.messagesEl.scrollTop = 120;
+    x.app.setView('editor');
+    x.app.s.requests.description = 'hello';
+    x.app.switchTab('description');
+    await Promise.resolve();
+    assert.equal(x.app._pendingChatLayout.restoreScrollTop, 120, 'pre-hide scrollTop preserved');
+    assert.equal(x.app.charCounterEl.textContent, '5자', 'char counter updates while chat is hidden');
+    x.app.setView('chat');
+    await Promise.resolve();
+    assert.equal(x.app._pendingChatLayout, null, 'deferred layout flushed when switching to chat');
+    assert.equal(x.app.messagesEl.scrollTop, 120, 'scrollTop restored on return to chat');
+    x.dom.window.matchMedia = origMatchMedia;
+
+    // destroy() clears any pending debounce timer cleanly.
+    x.app.switchTab('lorebook');
+    const bodyInput2 = doc.querySelector('[aria-label="본문"]');
+    bodyInput2.value = '추가 변경';
+    bodyInput2.dispatchEvent(new x.dom.window.Event('input'));
+    assert.ok(x.app.budgetTimer);
+    x.app.destroy();
+    assert.equal(x.app.budgetTimer, null);
+  } finally { x.close(); }
+});
+
 
 
 
