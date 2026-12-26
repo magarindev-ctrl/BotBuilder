@@ -2,6 +2,16 @@
 
 버전은 플러그인 헤더(`//@version`)와 같습니다. 리스의 플러그인 업데이트 알림은 이 버전이 올라갈 때만 표시됩니다. 자세한 검증 수치와 미검증 항목은 각 항목과 [docs/verification.md](docs/verification.md)를 보세요.
 
+## 1.3.3 · 2026-12-27
+
+모델이 `## OOC Response` 같은 일반 문장(비-JSON)으로 설정 피드백·검토 의견을 답했을 때 오류로 막히지 않고 안전하게 대화 답변으로 받을 수 있도록 복구 경로와 탭 동기화를 보강했습니다.
+
+- **제작 노트 탭 복귀 시 작업 종류 동기화 (`src/ui.js`).** `switchTab('overview')`로 돌아오면 요청 종류도 `설계 대화(workshop)`로 자동 복귀해, 이전 편집 탭(`description` 등)에 머문 채 자유 검토를 물어 오류가 나는 상황을 줄였습니다.
+- **모든 작업 탭의 일반 문장 응답 확인 창(`confirmPlainReply`) 확장 (`src/ui.js`).** `workshop` 외 탭에서도 `error.noJson` 일반 문장 응답 시 확인 창을 열어 **원고 변경 없이 대화 답변으로 받기**(`data: null`, `plainReply`), **JSON으로 다시 요청**, **중단**을 선택할 수 있게 했습니다. 비-`workshop` 탭에서는 현재 작업명과 함께 `설계 대화` 이용 안내를 표시하며, 대화 답변 수락 시 선두 장식 헤더(`## OOC Response`, `## OOC`, `[OOC]`)만 깔끔하게 제거합니다.
+- **오류 말풍선 1클릭 복구 (`src/ui.js`).** 재요청 후에도 일반 문장으로 돌아오거나 중단한 경우(및 기존 저장본의 `noJson` 오류), 미압축 오류 말풍선에 **`💬 원문을 대화 답변으로 받기`** 버튼을 표시해 원고 변경 없이 마크다운 대화 답변으로 전환할 수 있습니다.
+- **JSON 규약 배열 오응답 구분 (`src/core.js`, `src/ui.js`).** `[{"schemaVersion":1,...}]`처럼 규약 키(`schemaVersion`/`task`/`data`)를 포함한 JSON 배열 오응답은 일반 문장(`noJson: true`)으로 오분류하지 않고 형식 오류로 유지하며(복구 버튼 미표시), 일반 문장·CSS·`{hp: 10}`·Lua 테이블·산문 속 예시 객체는 계속 `noJson: true`로 분류합니다.
+- 자동 검증 **308개**(27개 테스트 파일, 신규 `v1.3.3 OOC plain-text reply recovery and overview task sync` 및 `workshop plain-text response` 확장 포함) 통과(실패 0). 브라우저 검증(`tools/verify-browser.mjs`)은 현재 환경에 Chromium/Chrome 실행 파일이 없어 미실행이며, 실제 6개 포크·LLM·Dusk Atelier 런타임 왕복은 미검증입니다.
+
 ## 1.3.2 · 2026-12-24
 
 호스트 데이터베이스(DB)의 설치 모듈 로어북, 다른 캐릭터 카드의 로어북, 페르소나 카드를 **읽기 전용으로 참조**하거나 **현재 원고로 복제**할 수 있는 DB 참조·복제 라이브러리를 추가했습니다.

@@ -843,15 +843,33 @@ test('workshop plain-text response with no JSON asks user via confirmPlainReply 
     assert.equal(x.app.s.thread.at(-1).error, true);
     assert.match(x.app.s.thread.at(-1).content, /재요청하지 않았습니다/);
 
-    // 4) Non-workshop task must never open confirmPlainReply or accept plain prose.
+    // 4) Non-workshop task also opens confirmPlainReply(raw, task): 'reply' saves plain conversation without draft changes,
+    // and 'stop' leaves an error bubble with one-click recovery via [data-action="accept-plain-reply"].
     x.calls.length = 0;
-    let calledForDesc = false;
-    x.app.confirmPlainReply = async () => { calledForDesc = true; return 'reply'; };
-    x.app.task = 'description'; x.app.s.requests.description = '설명 써 줘';
+    let seenTask = null;
+    x.app.confirmPlainReply = async (_text, taskArg) => { seenTask = taskArg; return 'reply'; };
+    x.app.task = 'description'; x.app.s.requests.description = '설명 검토해 줘';
     await x.app.sendRequest();
-    assert.equal(calledForDesc, false);
+    assert.equal(seenTask, 'description');
     assert.equal(x.app.s.candidates.length, 0);
+    assert.equal(x.app.s.draft.desc, '');
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
+    assert.match(x.app.s.thread.at(-1).content, /설계 대화/);
+
+    x.app.confirmPlainReply = async () => 'stop';
+    x.app.s.requests.description = '다시 검토해 줘';
+    await x.app.sendRequest();
     assert.equal(x.app.s.thread.at(-1).error, true);
+    assert.equal(x.app.s.thread.at(-1).noJson, true);
+    const acceptBtns = [...x.dom.window.document.querySelectorAll('[data-action="accept-plain-reply"]')];
+    const acceptBtn = acceptBtns.at(-1);
+    assert.ok(acceptBtn, 'error bubble shows one-click accept-plain-reply recovery button');
+    acceptBtn.click();
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
+    assert.equal(x.app.s.thread.at(-1).raw, undefined);
+    assert.equal(x.app.s.draft.desc, '');
+    assert.equal(x.app.s.candidates.length, 0);
+    assert.match(x.app.s.thread.at(-1).content, /그냥 텍스트만 보냅니다/);
 
     // 5) Real confirmPlainReply dialog renders preview and all three buttons.
     const real = Object.getPrototypeOf(x.app).confirmPlainReply.bind(x.app);
@@ -2098,6 +2116,59 @@ test('v1.3.2 Astra audit UI regressions: M1 undo invalidation, M2 disabled autoc
     assert.doesNotMatch(doc.querySelector('.modal').textContent, /활성 페르소나 1개/);
     doc.querySelector('.modal .modalfoot button').click();
     await pRisu;
+  } finally { x.close(); }
+});
+
+test('v1.3.3 OOC plain-text reply recovery and overview task sync', async () => {
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+    const oocText = '## OOC Response\n\n좋은 설정이에요, 사용자님.\n\n**잘 짜인 지점**\n\n1. 핵심 규칙이 단순해요.';
+
+    // switchTab('description') -> switchTab('overview') returns task to 'workshop'.
+    x.app.switchTab('description');
+    assert.equal(x.app.task, 'description');
+    x.app.switchTab('overview');
+    assert.equal(x.app.task, 'workshop');
+
+    // 1) description tab receiving '## OOC Response' lets user accept it cleanly with leading heading stripped and zero draft change.
+    x.app.switchTab('description');
+    x.app.s.requests.description = '설정 피드백해 줘';
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: oocText }; };
+    x.app.confirmPlainReply = async (_text, taskArg) => { assert.equal(taskArg, 'description'); return 'reply'; };
+    await x.app.sendRequest();
+    assert.equal(x.app.s.draft.desc, '');
+    assert.equal(x.app.s.candidates.length, 0);
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
+    assert.doesNotMatch(x.app.s.thread.at(-1).content, /^## OOC Response/);
+    assert.match(x.app.s.thread.at(-1).content, /좋은 설정이에요, 사용자님/);
+
+    // 2) Real confirmPlainReply dialog shows non-workshop guidance.
+    const real = Object.getPrototypeOf(x.app).confirmPlainReply.bind(x.app);
+    const pendingDialog = real(oocText, 'description');
+    await wait();
+    assert.match(doc.querySelector('.modal').textContent, /캐릭터 설명/);
+    assert.match(doc.querySelector('.modal').textContent, /설계 대화/);
+    doc.querySelector('.modal .modalfoot button').click();
+    assert.equal(await pendingDialog, 'stop');
+
+    // 3) workshop retries once, receives '## OOC Response' again -> error bubble offers one-click recovery.
+    x.calls.length = 0;
+    x.app.switchTab('overview');
+    x.app.s.requests.workshop = '피드백 부탁해';
+    x.app.confirmPlainReply = async () => 'retry';
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 2);
+    assert.equal(x.app.s.thread.at(-1).error, true);
+    assert.equal(x.app.s.thread.at(-1).noJson, true);
+    assert.equal(x.app.s.draft.desc, '');
+    const btn = doc.querySelector('[data-action="accept-plain-reply"]');
+    assert.ok(btn);
+    btn.click();
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
+    assert.doesNotMatch(x.app.s.thread.at(-1).content, /^## OOC Response/);
+    assert.match(x.app.s.thread.at(-1).content, /좋은 설정이에요, 사용자님/);
+    assert.equal(x.app.s.candidates.length, 0);
   } finally { x.close(); }
 });
 

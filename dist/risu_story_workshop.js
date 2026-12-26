@@ -1,11 +1,12 @@
 //@name risu_story_workshop
 //@display-name 봇빌더
 //@api 3.0
-//@version 1.3.2
+//@version 1.3.3
 //@allowed-ipc dusk_atelier
 //@update-url https://raw.githubusercontent.com/magarindev-ctrl/BotBuilder/main/dist/risu_story_workshop.js
 
 /*
+Modified 2026-12-27: v1.3.3 improves plain-text/OOC non-JSON reply recovery without relaxing strict JSON parsing (zero new runtime dependencies): switchTab('overview') resets task to 'workshop' (src/ui.js); confirmPlainReply extends across all tasks on error.noJson while preserving zero draft/candidate mutation, adds non-workshop task guidance, and strips decorative leading OOC headings (## OOC Response / ## OOC / [OOC]) when accepted (src/ui.js); uncompacted noJson error bubbles expose a one-click accept-plain-reply button (acceptPlainErrorMessage, src/ui.js) with explicit noJson boolean persisted on new error messages while keeping legacy undefined noJson messages recoverable; jsonSyntaxError keeps protocol-key JSON arrays (containing schemaVersion/task/data) classified as structural errors rather than noJson (src/core.js).
 Modified 2026-12-24: v1.3.2 adds the strictly read-only Host Database Reference & Clone Library (zero new runtime dependencies): pure leaf module src/db-refs.js (readDbSources with independent per-source try/catch and Haejeok singleton persona normalization, makeModuleLoreRef/makeCharacterLoreRef/makePersonaRef retaining sanitized local ancestors/rawComment outside prompt payloads, validateExternalRefs with recursive dangerous-key/byte bounds and unique monotonic refNum assignment, behavior-aware externalRefSignature, addExternalRefs dedup returning nextSeq, buildExternalRefsPayload using stable @외부참고#N tags with summaryOnly support in focus mode, clonePersonasToDraft supporting lorebook/desc/brief/preset modes), cloneModuleLorebooks wrapper in src/porting.js reusing planDraftPort (pruning empty auto-added ancestor folders), session.externalRefs/externalRefSeq wiring in src/core.js (outside FIELDS and INTEROP_DRAFT_FIELDS, snapshot round-trip, injected via composeMessages into both direct cached prefix and preset directMessages), @외부참고#N bare-token mention catalog/sanitizeExternalMentions/refNum-keyed resolver without leaking disabled or deleted content (src/mentions.js), calm-palette DB library styles (src/style.js), preset context DB persona button (src/preset-ui.js), and showDbLibraryModal / renderExternalRefsCard with promptRevision-guarded 1-step undo across draft/brief/preset, unloaded-preset destination guard, workspace-dirty guardReplace protection, focus-preserving chunk/supplement retries, source-name search entry display, pre-close limit validation preserving selections, and Haejeok active-only notice (src/ui.js).
 Modified 2026-12-24: v1.3.1 optimizes UI responsiveness without changing external features or runtime dependencies: zero-allocation structural equal() semantically matching stable(a)===stable(b) (src/core.js), incremental dirty-tab cache with BLANK_EDITABLE and in-place budget card updates with 120ms lorebook typing debounce (src/ui.js), targeted partial rendering (switchTab, setView, renderChatOnly with scroll preservation), WeakMap markdown bubble node cache, mention catalog cache, synchronous runButton fast path with 60ms delayed async spinner (src/ui.js), and CSS containment / content-visibility: auto on .message, .listitem, and .budget-card (src/style.js).
 Modified 2026-12-23: v1.3.0 ports 12 bot-creation, chat-editor, host-compatibility and calm-UI features from sibling project Risuhelper v1.3.10 (zero new runtime dependencies): pure-DOM markdown bubbles and syntax-highlighted code cards (src/markdown.js), sequential tail delete with uncommitted stash recovery bar plus inline last-user edit/resend and failed-assistant retry (src/ui.js), text/code file attachments and drag-and-drop with SVG/HTML kept strictly as text plus image lightbox (src/attachments.js), long design-conversation compaction (manual + opt-in auto, default off) with editable summary card wired into direct and preset modes (src/compaction.js), @ manuscript target autocomplete and live char counter (src/mentions.js), opt-in LLM completion notification and Web Audio chime (src/notifier.js), expanded optional character fields/CHARX round-trip including loreSettings.fullWordMatching, depth_prompt, risuai.toggles (with customModuleToggle read fallback and legacy customModuleToggle cleanup on export) and translatorNote (src/charx.js, src/core.js), bot-card static health check and orphan lorebook recovery (src/audit.js), cross-character porting preserving nested folders/V2 triggers/luaFirstTriggers (src/porting.js), host parseRisuChat CBS text preview (src/host.js), 6-fork host compatibility with dbWrite preflight, RisuNest setDatabase fallback, 4 MiB streaming response cap with idle-timeout reset, otherAx model mode and optional RisuNest da-interop IPC (//@allowed-ipc dusk_atelier, src/host.js, src/interop.js, src/core.js), and Risuhelper v1.3.10 calm light/dark palette unification (src/style.js). Hardened per Phase 1 design review and final audit (B1, M1–M9, N1–N8): atomic resend/retry with exact text payload and preserved attachments, 3-way concurrent saveHost rebase with full FIELDS deletion sync and first-save active/suspended/undo proposal rebind, shared isCandidateCompatible check, scoped regex backgroundHTML rejection, folder-independent ID-less lorebook exclusion reconciliation (never entry<->folder), opt-in maxInputChars-bounded auto-compaction with preview disclosure and safe teardown, sentinel-based ChatML delimiter isolation across globals/variables/macros, numeric DA Interop actionFor with ack result clearing, folder reuse remapping with activationPercent/enabled dedup, legacy v1.2.x OPTIONAL_FIELDS normalization on draft/candidates/undo, backgroundHTML kept in regex referenceSummary, fixed-position unclipped mention popup, conditional DOM appends, health-check prompt append, and gated send-time audio unlocking. Phase 2 fixes 5 compatibility/data-loss issues (canonical risuai.toggles export with customModuleToggle fallback read and legacy cleanup; additionalData.{creator,character_version,tag} hydration and post-conflict sync; replaceGlobalNote || postHistoryInstructions export fallback and divergence warning while keeping both UI fields; lorebook case_sensitive <-> extentions.risu_case_sensitive round-trip and porting signature; asset/emotion rename ccAssets sync plus untrusted imported local URI filter) and adds 9 bot-authoring capabilities while keeping autoCompact/summary card, completion notification/Web Audio chime, host parseRisuChat CBS preview, bias row editor, and postHistoryInstructions input intact: permanent token/lorebook budget estimator (src/tokens.js), draft-aware local CBS preview alongside preserved host preview (src/cbs-preview.js), RE2JS/BFS/decorator/budget lorebook activation simulator (src/lore-sim.js), standalone PNG (CCv2/v3 with bounded iTXt inflation), JSON card, and .risum module import/export including embedded RPack assets (src/card-io.js, src/charx.js), emotionImages/viewScreen editing and LLM visibility (src/core.js, src/ui.js), expanded description/greeting secondary LLM edits keeping translatorNote excluded from LLM context and DA Interop (src/core.js, src/mentions.js), missing lorebook activationPercent/case_sensitive and depth_prompt.role UI controls (src/ui.js), deepened static health check covering $N capture overflow, 34 upstream @@ decorators, read-only lowLevelAccess status badge and Lua API warning (src/audit.js, src/ui.js), and snapshot-based preExportCheck gate (src/audit.js, src/ui.js). Hardened per Phase 2 final audit (B1–B3, M1–M9, N1–N6): chooseCardOrModule acquires ioBusy only after replacement approval, verified 67-byte transparent fallback PNG, full additionalData conflict/staleness/explicit-clearing integrity and post-save hydration, planModuleMerge preserving conditional Lua and non-Lua triggers with skipped-field disclosure, unconditional .risum asset metadata/binary count check with parseRisumModule/persistRisumAssets split before host writes, shared assetBytes data-URL decoding and strict read errors, stripPngCardChunks on PNG import plus standalone d.assets reconstruction from sanitized ccAssets, encodeModule lowLevelAccess override, live tuple indexing/remapping on asset and emotion renames, category-aware cross-type CHARX asset lookup, independent depth_prompt depth/role/prompt diff rows, LLM caseSensitive representation and workshop secondary-field contract, greeting salvage missing-upsert guard, disjoint recursive simulator inactive set, regex quantifier-safe key splitting, aligned zero-budget live refresh, and case-insensitive URI classifiers.
@@ -11121,7 +11122,7 @@ ${block}` : block;
   }
 
   // src/core.js
-  var VERSION = "1.3.2";
+  var VERSION = "1.3.3";
   var MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
   var PREFIX = "risu-character-editor:v1:";
   var OPTIONAL_FIELDS = ["nickname", "additionalText", "backgroundHTML", "depth_prompt", "customModuleToggle", "translatorNote", "loreSettings", "bias", "viewScreen"];
@@ -12577,7 +12578,8 @@ CBS \uBB38\uBC95: \uCCAB \uBA54\uC2DC\uC9C0\xB7\uC815\uADDC\uC2DD OUT\uC758 \uC8
     const candidate = broken.find((c) => c.includes('"schemaVersion"')) ?? broken.sort((a, b) => b.length - a.length)[0] ?? (first >= 0 ? text.slice(first) : null);
     if (candidate === null) {
       const err2 = new Error("\uC644\uC131\uB41C JSON \uC751\uB2F5 \uAC1D\uCCB4\uB97C \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uD6C4\uD589 \uC27C\uD45C\xB7\uC5EC\uBD84 \uB2EB\uB294 \uAD04\uD638\xB7\uC8FC\uC11D\xB7\uBB38\uC790\uC5F4 \uC81C\uC5B4\uBB38\uC790 \uC678\uC5D0\uB294 JSON \uBB38\uBC95\uC744 \uC790\uB3D9 \uC218\uC815\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uD504\uB86C\uD504\uD2B8\uC640 \uC751\uB2F5 \uC6D0\uBB38\uC744 \uD655\uC778\uD558\uC138\uC694.");
-      err2.noJson = true;
+      const hasProtocolArray = validSpans.some((s) => s.chunk.trimStart().startsWith("[") && /"(?:schemaVersion|task|data)"\s*:/.test(s.chunk));
+      if (!hasProtocolArray) err2.noJson = true;
       return err2;
     }
     let reason = "";
@@ -21047,6 +21049,11 @@ ${lines.join("\n")}`;
   };
   var LIST_NAV_MIN = 120;
   var LIST_NAV_DEFAULT = 170;
+  function stripLeadingOocHeading(text) {
+    const trimmed = String(text ?? "").trim();
+    const stripped = trimmed.replace(/^(?:#{1,3}\s*OOC(?:\s+Response)?|\[OOC\])[ \t]*\r?\n+/i, "").trim();
+    return stripped || trimmed;
+  }
   var Workshop = class {
     fitRequestInput() {
       const input = this.requestInput;
@@ -21863,7 +21870,8 @@ ${lines.join("\n")}`;
       const s = this.s;
       const prevTask = this.task;
       s.tab = id;
-      if (Object.hasOwn(TASKS, id)) this.task = id;
+      if (id === "overview") this.task = "workshop";
+      else if (Object.hasOwn(TASKS, id)) this.task = id;
       if (!this.workspace?.isConnected) {
         this.view = "editor";
         this.navigate();
@@ -23266,14 +23274,18 @@ ${res.output}` : res.error;
         } else {
           row.append(h("div", { class: "bubble" + (message.error ? " error" : " plain") }, message.content));
         }
-        if (isLast && message.role === "assistant" && message.error) {
-          const canRetry = idx >= 1 && s.thread[idx - 1]?.role === "user";
-          row.append(h(
-            "div",
-            { class: "error-actions" },
-            canRetry ? this.b("\u21BB \uBC14\uB85C \uC7AC\uC2DC\uB3C4", () => this.retryFailedLast(), "small primary") : null,
-            canDel ? this.b("\u{1F5D1}\uFE0F \uB9C8\uC9C0\uB9C9 \uC0AD\uC81C", () => this.deleteLastMessage(), "small danger") : null
-          ));
+        if (message.role === "assistant" && message.error) {
+          const canRetry = isLast && idx >= 1 && s.thread[idx - 1]?.role === "user";
+          const canAcceptPlain = !isCompacted && Boolean(message.raw?.trim()) && (message.noJson === true || message.noJson === void 0 && /완성된 JSON 응답 객체를 찾지 못했습니다/.test(message.content));
+          if (canAcceptPlain || isLast) {
+            row.append(h(
+              "div",
+              { class: "error-actions" },
+              canAcceptPlain ? this.b("\u{1F4AC} \uC6D0\uBB38\uC744 \uB300\uD654 \uB2F5\uBCC0\uC73C\uB85C \uBC1B\uAE30", () => this.acceptPlainErrorMessage(message), "small", { "data-action": "accept-plain-reply" }) : null,
+              canRetry ? this.b("\u21BB \uBC14\uB85C \uC7AC\uC2DC\uB3C4", () => this.retryFailedLast(), "small primary") : null,
+              isLast && canDel ? this.b("\u{1F5D1}\uFE0F \uB9C8\uC9C0\uB9C9 \uC0AD\uC81C", () => this.deleteLastMessage(), "small danger") : null
+            ));
+          }
         }
         if (message.images?.length) {
           const gallery = h("div", { style: "display:flex;gap:8px;flex-wrap:wrap" });
@@ -23767,18 +23779,19 @@ ${res.output}` : res.error;
         try {
           return await receive(raw, staged);
         } catch (error) {
-          if (task === "workshop" && error.noJson && typeof raw === "string" && raw.trim() && !parts.length) {
-            const action = await this.confirmPlainReply(raw.trim());
+          if (error.noJson && typeof raw === "string" && raw.trim() && !parts.length) {
+            const action = await this.confirmPlainReply(raw.trim(), task);
             guard("\uC694\uCCAD \uC774\uD6C4 \uC791\uC5C5 \uB300\uC0C1\xB7\uC6D0\uACE0\xB7\uD504\uB86C\uD504\uD2B8\uAC00 \uBC14\uB00C\uC5B4 \uC751\uB2F5\uC744 \uD3D0\uAE30\uD588\uC2B5\uB2C8\uB2E4.");
             if (action === "reply") {
-              notes.push("JSON \uD615\uC2DD \uC5C6\uC774 \uBC1B\uC740 \uC751\uB2F5\uC744 \uC0AC\uC6A9\uC790 \uD655\uC778 \uD6C4 \uB300\uD654 \uB2F5\uBCC0(\uC6D0\uACE0 \uBCC0\uACBD \uC5C6\uC74C)\uC73C\uB85C \uBC18\uC601\uD588\uC2B5\uB2C8\uB2E4.");
-              return { schemaVersion: 2, task: "workshop", data: { reply: raw.trim(), changes: [] } };
+              const cleaned = stripLeadingOocHeading(raw);
+              notes.push(task === "workshop" ? "JSON \uD615\uC2DD \uC5C6\uC774 \uBC1B\uC740 \uC751\uB2F5\uC744 \uC0AC\uC6A9\uC790 \uD655\uC778 \uD6C4 \uB300\uD654 \uB2F5\uBCC0(\uC6D0\uACE0 \uBCC0\uACBD \uC5C6\uC74C)\uC73C\uB85C \uBC18\uC601\uD588\uC2B5\uB2C8\uB2E4." : "JSON \uD615\uC2DD \uC5C6\uC774 \uBC1B\uC740 \uC751\uB2F5\uC744 \uC0AC\uC6A9\uC790 \uD655\uC778 \uD6C4 \uB300\uD654 \uB2F5\uBCC0(\uC6D0\uACE0 \uBCC0\uACBD \uC5C6\uC74C)\uC73C\uB85C \uBC18\uC601\uD588\uC2B5\uB2C8\uB2E4. \uC790\uC720\uB85C\uC6B4 \uAC80\uD1A0\xB7\uC758\uB17C\uC5D0\uB294 \uC694\uCCAD \uC885\uB958\uB97C \u2018\uC124\uACC4 \uB300\uD654\u2019\uB85C \uB450\uBA74 \uC548\uC815\uC801\uC785\uB2C8\uB2E4.");
+              return { schemaVersion: 2, task, plainReply: cleaned, data: null };
             }
             if (action !== "retry") {
               error.message += " (\uC7AC\uC694\uCCAD\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4)";
               throw error;
             }
-            const hint2 = '[\uC8FC\uC758] \uC9C1\uC804 \uC751\uB2F5\uC5D0 JSON \uAC1D\uCCB4\uAC00 \uC5C6\uC5C8\uB2E4. \uC751\uB2F5 \uC804\uCCB4\uB97C {"schemaVersion":2,"task":"workshop","data":{"reply":"\u2026","changes":[]}} \uD615\uC2DD\uC758 JSON \uAC1D\uCCB4 \uD558\uB098\uB85C\uB9CC \uC791\uC131\uD558\uB77C.';
+            const hint2 = task === "workshop" ? '[\uC8FC\uC758] \uC9C1\uC804 \uC751\uB2F5\uC5D0 JSON \uAC1D\uCCB4\uAC00 \uC5C6\uC5C8\uB2E4. OOC \uC81C\uBAA9\uC774\uB098 \uC77C\uBC18 \uC124\uBA85\uBB38 \uC5C6\uC774, \uC751\uB2F5 \uC804\uCCB4\uB97C {"schemaVersion":2,"task":"workshop","data":{"reply":"\u2026","changes":[]}} \uD615\uC2DD\uC758 JSON \uAC1D\uCCB4 \uD558\uB098\uB85C\uB9CC \uC791\uC131\uD558\uB77C.' : `[\uC8FC\uC758] \uC9C1\uC804 \uC751\uB2F5\uC5D0 JSON \uAC1D\uCCB4\uAC00 \uC5C6\uC5C8\uB2E4. OOC \uC81C\uBAA9\uC774\uB098 \uC77C\uBC18 \uD574\uC124 \uC5C6\uC774, \uC751\uB2F5 \uC804\uCCB4\uB97C {"schemaVersion":2,"task":"${task}","data":...} \uD615\uC2DD\uC758 JSON \uAC1D\uCCB4 \uD558\uB098\uB85C\uB9CC \uC791\uC131\uD558\uB77C.`;
             notes.push("JSON \uD615\uC2DD\uC774 \uC5C6\uC5B4 \uD55C \uBC88 \uB2E4\uC2DC \uC694\uCCAD\uD588\uC2B5\uB2C8\uB2E4.");
             const retry2 = this.previewRequest(task, false, { session: stagedSession(), text: stepText + "\n\n" + hint2, images: stepAttachments.images, files: stepAttachments.files, focus: stepFocus });
             assert2(!retry2.issues.length, "\uD504\uB9AC\uC14B \uC870\uB9BD \uC624\uB958:\n" + retry2.issues.join("\n"));
@@ -23817,6 +23830,10 @@ ${res.output}` : res.error;
       };
       const absorb = (packet, label) => {
         guard("\uAC80\uD1A0 \uC911 \uC6D0\uACE0\uAC00 \uBCC0\uACBD\uB418\uC5C8\uC2B5\uB2C8\uB2E4. \uCD5C\uC2E0 \uC6D0\uACE0\uB85C \uB2E4\uC2DC \uC694\uCCAD\uD558\uC138\uC694.");
+        if (typeof packet.plainReply === "string") {
+          replies.push(packet.plainReply);
+          return;
+        }
         if (packet.data === null) return;
         const session = stagedSession();
         validateLoreSelection(packet, session);
@@ -23937,7 +23954,7 @@ ${next.instruction}
             notes.push(error.message);
             finish(true);
           } else {
-            s.thread.push({ id: uid(), role: "assistant", task, content: error.message, error: true, ...raw ? { raw } : {} });
+            s.thread.push({ id: uid(), role: "assistant", task, content: error.message, error: true, noJson: Boolean(error.noJson), ...raw ? { raw } : {} });
             this.touch(false);
           }
         }
@@ -23973,11 +23990,26 @@ ${next.instruction}
         );
       }, [{ label: keepPartial ? "\uBC1B\uC740 \uD56D\uBAA9\uB9CC \uB0A8\uAE30\uAE30" : "\uC911\uB2E8", value: false }, { label: "\uB2E4\uC2DC \uC694\uCCAD", value: true, kind: "primary" }]).then((value) => value === true);
     }
-    async confirmPlainReply(text) {
+    acceptPlainErrorMessage(message) {
+      if (this.job || !message || !message.error || !message.raw?.trim()) return;
+      const cleaned = stripLeadingOocHeading(message.raw);
+      const note = message.task && message.task !== "workshop" ? "JSON \uD615\uC2DD \uC5C6\uC774 \uBC1B\uC740 \uC751\uB2F5\uC744 \uC0AC\uC6A9\uC790 \uD655\uC778 \uD6C4 \uB300\uD654 \uB2F5\uBCC0(\uC6D0\uACE0 \uBCC0\uACBD \uC5C6\uC74C)\uC73C\uB85C \uBC18\uC601\uD588\uC2B5\uB2C8\uB2E4. \uC790\uC720\uB85C\uC6B4 \uAC80\uD1A0\xB7\uC758\uB17C\uC5D0\uB294 \uC694\uCCAD \uC885\uB958\uB97C \u2018\uC124\uACC4 \uB300\uD654\u2019\uB85C \uB450\uBA74 \uC548\uC815\uC801\uC785\uB2C8\uB2E4." : "JSON \uD615\uC2DD \uC5C6\uC774 \uBC1B\uC740 \uC751\uB2F5\uC744 \uC0AC\uC6A9\uC790 \uD655\uC778 \uD6C4 \uB300\uD654 \uB2F5\uBCC0(\uC6D0\uACE0 \uBCC0\uACBD \uC5C6\uC74C)\uC73C\uB85C \uBC18\uC601\uD588\uC2B5\uB2C8\uB2E4.";
+      message.content = cleaned + "\n\n" + note;
+      delete message.error;
+      delete message.raw;
+      delete message.noJson;
+      this.mdCache.delete(message);
+      this.touch(false);
+      this.renderChatOnly({ preserveScroll: true });
+      this.toast("\uC6D0\uBB38\uC744 \uB300\uD654 \uB2F5\uBCC0\uC73C\uB85C \uBC18\uC601\uD588\uC2B5\uB2C8\uB2E4(\uC6D0\uACE0 \uBCC0\uACBD \uC5C6\uC74C).");
+    }
+    async confirmPlainReply(text, task = "workshop") {
       const h = this.h.bind(this);
+      const isWorkshop = task === "workshop";
+      const taskLabel = TASKS[task]?.label ?? task;
       return this.dialog("JSON \uD615\uC2DD \uC5C6\uC774 \uC77C\uBC18 \uBB38\uC7A5\uC73C\uB85C \uC751\uB2F5\uD588\uC2B5\uB2C8\uB2E4", (body) => {
         body.append(
-          h("p", { class: "warn" }, "\uBAA8\uB378\uC774 JSON \uADDC\uC57D \uC5C6\uC774 \uC77C\uBC18 \uB300\uD654\uBB38\uC73C\uB85C\uB9CC \uB2F5\uD588\uC2B5\uB2C8\uB2E4. \uC6D0\uACE0 \uBCC0\uACBD \uC5C6\uC774 \uB300\uD654 \uB2F5\uBCC0\uC73C\uB85C \uADF8\uB300\uB85C \uBC1B\uAC70\uB098, JSON \uD615\uC2DD\uC73C\uB85C \uD55C \uBC88 \uB2E4\uC2DC \uC694\uCCAD\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4."),
+          h("p", { class: "warn" }, isWorkshop ? "\uBAA8\uB378\uC774 JSON \uADDC\uC57D \uC5C6\uC774 \uC77C\uBC18 \uB300\uD654\uBB38\uC73C\uB85C\uB9CC \uB2F5\uD588\uC2B5\uB2C8\uB2E4. \uC6D0\uACE0 \uBCC0\uACBD \uC5C6\uC774 \uB300\uD654 \uB2F5\uBCC0\uC73C\uB85C \uADF8\uB300\uB85C \uBC1B\uAC70\uB098, JSON \uD615\uC2DD\uC73C\uB85C \uD55C \uBC88 \uB2E4\uC2DC \uC694\uCCAD\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : `\uD604\uC7AC \uC694\uCCAD \uC885\uB958\uB294 \u2018${taskLabel}\u2019\uC774\uC9C0\uB9CC \uBAA8\uB378\uC774 JSON \uADDC\uC57D \uC5C6\uC774 \uC77C\uBC18 \uBB38\uC7A5\uC73C\uB85C\uB9CC \uB2F5\uD588\uC2B5\uB2C8\uB2E4. \uB300\uD654 \uB2F5\uBCC0\uC73C\uB85C \uBC1B\uC544\uB3C4 \uC6D0\uACE0\uB294 \uBC14\uB00C\uC9C0 \uC54A\uC73C\uBA70, \uC124\uC815 \uAC80\uD1A0\xB7\uC758\uB17C\uC740 \u2018\uC124\uACC4 \uB300\uD654\u2019\uC5D0\uC11C \uC694\uCCAD\uD558\uB294 \uD3B8\uC774 \uC548\uC815\uC801\uC785\uB2C8\uB2E4.`),
           h("h4", {}, "\uBC1B\uC740 \uC751\uB2F5"),
           h("pre", { class: "diff", style: "white-space:pre-wrap;max-height:240px;overflow:auto" }, text.length > 4e3 ? text.slice(0, 4e3) + "\n\u2026 (\uC774\uD558 \uC0DD\uB7B5)" : text),
           h("p", { class: "muted" }, "\uB300\uD654 \uB2F5\uBCC0\uC73C\uB85C \uBC1B\uC544\uB3C4 \uC6D0\uACE0\uB294 \uBC14\uB00C\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. JSON\uC73C\uB85C \uB2E4\uC2DC \uC694\uCCAD\uD558\uBA74 \uC785\uB825 \uD1A0\uD070\uC774 \uD55C \uBC88 \uB354 \uB4ED\uB2C8\uB2E4.")

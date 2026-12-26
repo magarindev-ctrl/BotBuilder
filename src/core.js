@@ -5,7 +5,7 @@ import { validateRequestFiles } from './attachments.js';
 import { ensureDbWritePermission, saveNewCharacterToHost } from './host.js';
 import { validateExternalRefs, buildExternalRefsPayload } from './db-refs.js';
 
-export const VERSION = '1.3.2';
+export const VERSION = '1.3.3';
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 export const PREFIX = 'risu-character-editor:v1:';
 export const OPTIONAL_FIELDS = ['nickname', 'additionalText', 'backgroundHTML', 'depth_prompt', 'customModuleToggle', 'translatorNote', 'loreSettings', 'bias', 'viewScreen'];
@@ -1176,7 +1176,8 @@ function jsonSyntaxError(text) {
   const candidate = broken.find((c) => c.includes('"schemaVersion"')) ?? broken.sort((a, b) => b.length - a.length)[0] ?? (first >= 0 ? text.slice(first) : null);
   if (candidate === null) {
     const err = new Error('완성된 JSON 응답 객체를 찾지 못했습니다. 후행 쉼표·여분 닫는 괄호·주석·문자열 제어문자 외에는 JSON 문법을 자동 수정하지 않습니다. 프롬프트와 응답 원문을 확인하세요.');
-    err.noJson = true;
+    const hasProtocolArray = validSpans.some((s) => s.chunk.trimStart().startsWith('[') && /"(?:schemaVersion|task|data)"\s*:/.test(s.chunk));
+    if (!hasProtocolArray) err.noJson = true;
     return err;
   }
   let reason = ''; try { JSON.parse(candidate); } catch (error) { reason = error.message; }

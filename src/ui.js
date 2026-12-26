@@ -82,6 +82,12 @@ const SETTINGS = {
 };
 const LIST_NAV_MIN = 120, LIST_NAV_DEFAULT = 170;
 
+function stripLeadingOocHeading(text) {
+  const trimmed = String(text ?? '').trim();
+  const stripped = trimmed.replace(/^(?:#{1,3}\s*OOC(?:\s+Response)?|\[OOC\])[ \t]*\r?\n+/i, '').trim();
+  return stripped || trimmed;
+}
+
 export class Workshop {
   fitRequestInput() {
     const input = this.requestInput;
@@ -754,7 +760,8 @@ export class Workshop {
     const s = this.s;
     const prevTask = this.task;
     s.tab = id;
-    if (Object.hasOwn(TASKS, id)) this.task = id;
+    if (id === 'overview') this.task = 'workshop';
+    else if (Object.hasOwn(TASKS, id)) this.task = id;
     if (!this.workspace?.isConnected) {
       this.view = 'editor';
       this.navigate();
@@ -1728,11 +1735,15 @@ export class Workshop {
       } else {
         row.append(h('div', { class: 'bubble' + (message.error ? ' error' : ' plain') }, message.content));
       }
-      if (isLast && message.role === 'assistant' && message.error) {
-        const canRetry = idx >= 1 && s.thread[idx - 1]?.role === 'user';
-        row.append(h('div', { class: 'error-actions' },
-          canRetry ? this.b('↻ 바로 재시도', () => this.retryFailedLast(), 'small primary') : null,
-          canDel ? this.b('🗑️ 마지막 삭제', () => this.deleteLastMessage(), 'small danger') : null));
+      if (message.role === 'assistant' && message.error) {
+        const canRetry = isLast && idx >= 1 && s.thread[idx - 1]?.role === 'user';
+        const canAcceptPlain = !isCompacted && Boolean(message.raw?.trim()) && (message.noJson === true || (message.noJson === undefined && /완성된 JSON 응답 객체를 찾지 못했습니다/.test(message.content)));
+        if (canAcceptPlain || isLast) {
+          row.append(h('div', { class: 'error-actions' },
+            canAcceptPlain ? this.b('💬 원문을 대화 답변으로 받기', () => this.acceptPlainErrorMessage(message), 'small', { 'data-action': 'accept-plain-reply' }) : null,
+            canRetry ? this.b('↻ 바로 재시도', () => this.retryFailedLast(), 'small primary') : null,
+            isLast && canDel ? this.b('🗑️ 마지막 삭제', () => this.deleteLastMessage(), 'small danger') : null));
+        }
       }
       if (message.images?.length) {
         const gallery = h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' });
@@ -2131,15 +2142,18 @@ export class Workshop {
       raw = await callModel(this.api, stepMessages, this.settings.model, this.settings.timeout, job);
       guard('요청 이후 작업 대상·원고·프롬프트가 바뀌어 응답을 폐기했습니다.');
       try { return await receive(raw, staged); } catch (error) {
-        if (task === 'workshop' && error.noJson && typeof raw === 'string' && raw.trim() && !parts.length) {
-          const action = await this.confirmPlainReply(raw.trim());
+        if (error.noJson && typeof raw === 'string' && raw.trim() && !parts.length) {
+          const action = await this.confirmPlainReply(raw.trim(), task);
           guard('요청 이후 작업 대상·원고·프롬프트가 바뀌어 응답을 폐기했습니다.');
           if (action === 'reply') {
-            notes.push('JSON 형식 없이 받은 응답을 사용자 확인 후 대화 답변(원고 변경 없음)으로 반영했습니다.');
-            return { schemaVersion: 2, task: 'workshop', data: { reply: raw.trim(), changes: [] } };
+            const cleaned = stripLeadingOocHeading(raw);
+            notes.push(task === 'workshop' ? 'JSON 형식 없이 받은 응답을 사용자 확인 후 대화 답변(원고 변경 없음)으로 반영했습니다.' : 'JSON 형식 없이 받은 응답을 사용자 확인 후 대화 답변(원고 변경 없음)으로 반영했습니다. 자유로운 검토·의논에는 요청 종류를 ‘설계 대화’로 두면 안정적입니다.');
+            return { schemaVersion: 2, task, plainReply: cleaned, data: null };
           }
           if (action !== 'retry') { error.message += ' (재요청하지 않았습니다)'; throw error; }
-          const hint = '[주의] 직전 응답에 JSON 객체가 없었다. 응답 전체를 {"schemaVersion":2,"task":"workshop","data":{"reply":"…","changes":[]}} 형식의 JSON 객체 하나로만 작성하라.';
+          const hint = task === 'workshop'
+            ? '[주의] 직전 응답에 JSON 객체가 없었다. OOC 제목이나 일반 설명문 없이, 응답 전체를 {"schemaVersion":2,"task":"workshop","data":{"reply":"…","changes":[]}} 형식의 JSON 객체 하나로만 작성하라.'
+            : `[주의] 직전 응답에 JSON 객체가 없었다. OOC 제목이나 일반 해설 없이, 응답 전체를 {"schemaVersion":2,"task":"${task}","data":...} 형식의 JSON 객체 하나로만 작성하라.`;
           notes.push('JSON 형식이 없어 한 번 다시 요청했습니다.');
           const retry = this.previewRequest(task, false, { session: stagedSession(), text: stepText + '\n\n' + hint, images: stepAttachments.images, files: stepAttachments.files, focus: stepFocus });
           assert(!retry.issues.length, '프리셋 조립 오류:\n' + retry.issues.join('\n'));
@@ -2166,6 +2180,7 @@ export class Workshop {
     };
     const absorb = (packet, label) => {
       guard('검토 중 원고가 변경되었습니다. 최신 원고로 다시 요청하세요.');
+      if (typeof packet.plainReply === 'string') { replies.push(packet.plainReply); return; }
       if (packet.data === null) return;
       const session = stagedSession();
       validateLoreSelection(packet, session);
@@ -2266,7 +2281,7 @@ export class Workshop {
     } catch (error) {
       if (this.s.sessionId === s.sessionId) {
         if (parts.length) { notes.push(error.message); finish(true); }
-        else { s.thread.push({ id: uid(), role: 'assistant', task, content: error.message, error: true, ...raw ? { raw } : {} }); this.touch(false); }
+        else { s.thread.push({ id: uid(), role: 'assistant', task, content: error.message, error: true, noJson: Boolean(error.noJson), ...raw ? { raw } : {} }); this.touch(false); }
       }
     } finally {
       if (this.job?.id === job.id) this.job = null;
@@ -2290,11 +2305,30 @@ export class Workshop {
         h('p', { class: 'muted' }, keepPartial ? '중단하면 이미 받은 항목만 수정안으로 보관하며 빠진 항목은 원고에 반영하지 않습니다.' : '중단하면 실패 원인이 대화에 남고 원고는 바뀌지 않습니다. 요청을 나누거나 부분편집으로 직접 다시 요청할 수 있습니다.'));
     }, [{ label: keepPartial ? '받은 항목만 남기기' : '중단', value: false }, { label: '다시 요청', value: true, kind: 'primary' }]).then((value) => value === true);
   }
-  async confirmPlainReply(text) {
+  acceptPlainErrorMessage(message) {
+    if (this.job || !message || !message.error || !message.raw?.trim()) return;
+    const cleaned = stripLeadingOocHeading(message.raw);
+    const note = message.task && message.task !== 'workshop'
+      ? 'JSON 형식 없이 받은 응답을 사용자 확인 후 대화 답변(원고 변경 없음)으로 반영했습니다. 자유로운 검토·의논에는 요청 종류를 ‘설계 대화’로 두면 안정적입니다.'
+      : 'JSON 형식 없이 받은 응답을 사용자 확인 후 대화 답변(원고 변경 없음)으로 반영했습니다.';
+    message.content = cleaned + '\n\n' + note;
+    delete message.error;
+    delete message.raw;
+    delete message.noJson;
+    this.mdCache.delete(message);
+    this.touch(false);
+    this.renderChatOnly({ preserveScroll: true });
+    this.toast('원문을 대화 답변으로 반영했습니다(원고 변경 없음).');
+  }
+  async confirmPlainReply(text, task = 'workshop') {
     const h = this.h.bind(this);
+    const isWorkshop = task === 'workshop';
+    const taskLabel = TASKS[task]?.label ?? task;
     return this.dialog('JSON 형식 없이 일반 문장으로 응답했습니다', (body) => {
       body.append(
-        h('p', { class: 'warn' }, '모델이 JSON 규약 없이 일반 대화문으로만 답했습니다. 원고 변경 없이 대화 답변으로 그대로 받거나, JSON 형식으로 한 번 다시 요청할 수 있습니다.'),
+        h('p', { class: 'warn' }, isWorkshop
+          ? '모델이 JSON 규약 없이 일반 대화문으로만 답했습니다. 원고 변경 없이 대화 답변으로 그대로 받거나, JSON 형식으로 한 번 다시 요청할 수 있습니다.'
+          : `현재 요청 종류는 ‘${taskLabel}’이지만 모델이 JSON 규약 없이 일반 문장으로만 답했습니다. 대화 답변으로 받아도 원고는 바뀌지 않으며, 설정 검토·의논은 ‘설계 대화’에서 요청하는 편이 안정적입니다.`),
         h('h4', {}, '받은 응답'),
         h('pre', { class: 'diff', style: 'white-space:pre-wrap;max-height:240px;overflow:auto' }, text.length > 4000 ? text.slice(0, 4000) + '\n… (이하 생략)' : text),
         h('p', { class: 'muted' }, '대화 답변으로 받아도 원고는 바뀌지 않습니다. JSON으로 다시 요청하면 입력 토큰이 한 번 더 듭니다.'));
