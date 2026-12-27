@@ -71,6 +71,7 @@ async function make(handlers) {
   const store = new Map(), calls = [];
   const api = { pluginStorage: { getItem: async k => store.get(k) ?? null, setItem: async (k, v) => { store.set(k, v); }, removeItem: async k => store.delete(k) }, registerSetting: async () => {}, registerButton: async () => ({}), onUnload: async () => {}, showContainer: async () => {}, hideContainer: async () => {}, runLLMModel: async options => { calls.push(options); const handler = handlers[calls.length - 1]; assert.ok(handler, 'unexpected model call #' + calls.length); const out = await handler(options, app); return typeof out === 'string' ? { type: 'success', result: out } : out; } };
   const app = new Workshop(api, dom.window.document); await app.init();
+  app.settings.responseFormat = 'json';
   app.confirmRetry = async () => true; // tests exercise the retry itself; the dialog is covered separately
   app.task = 'description'; app.s.draft.desc = '서론.'; app.s.requests.description = '설명을 써 줘'; app.touch();
   return { app, dom, calls, close: () => { app.destroy(); dom.window.close(); } };

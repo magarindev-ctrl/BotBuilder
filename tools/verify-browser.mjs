@@ -24,7 +24,8 @@ window.risuai = {
  setDatabaseLite:async db=>{window.__hostWrites.push('setDatabase');chars=structuredClone(db.characters);},
  runLLMModel:async o=>{window.__calls.push(o);await new Promise(r=>setTimeout(r,60));
  if(window.__responseOverride)return {type:'success',result:window.__responseOverride};
- const task = o.messages.filter(m=>m.role==='user').map(m=>m.content).join('\\n').split('[출력 형식]')[1].includes('"task": "workshop"')?'workshop':'description';
+ const userMsg = o.messages.filter(m=>m.role==='user').map(m=>m.content).join('\\n');
+ const task = userMsg.includes('[작업 종류]\\n설계 대화')?'workshop':'description';
  const data = task==='workshop'?{reply:'기억을 거래하는 항구 도시를 배경으로 시작해볼까요? 사용자의 역할부터 함께 정해보면 좋겠습니다.',changes:[]}:{text:'기억을 거래하는 항구 도시의 기록관. 사람들의 사라진 과거를 찾아주며, 자신의 기억만은 되찾지 못하고 있다.'};
  const result=JSON.stringify({schemaVersion:1,task,data});return {type:'success',result:window.__wrapResponse?'## OOC Response\\n'+result+'\\n응답 뒤의 부가 설명':result};},
  saveAsset:async()=> 'assets/mock',readImage:async()=>new Uint8Array([1,2,3])
@@ -334,6 +335,14 @@ try {
   results.push({name:'preset postprocessing rules allow dispatch and the reported if user_input block is omitted without duplicating the current request',passed:true});
   await frame.getByRole('combobox',{name:'LLM 요청 종류'}).selectOption('workshop');
   await frame.getByRole('textbox',{name:'LLM에게 보낼 요청'}).fill('리아의 제작 방향을 함께 정하자.');
+  await frame.locator('[data-action="prompt"]').click();
+  await frame.getByText('안정형 제안 블록 형식과 예시',{exact:true}).click();
+  const hybridGuide=frame.getByRole('dialog').locator('details').filter({has:frame.locator('summary').filter({hasText:'안정형 제안 블록 형식과 예시'})});
+  assert.match(await hybridGuide.innerText(),/botbuilder-proposal/);
+  await frame.getByRole('button',{name:'창 닫기',exact:true}).click();
+  await frame.getByRole('button', { name: '설정', exact: true }).click();
+  await frame.getByRole('combobox', { name: 'LLM 응답 형식' }).selectOption('json');
+  await frame.getByRole('button', { name: '저장', exact: true }).click();
   await frame.locator('[data-action="prompt"]').click();
   await frame.getByText('JSON 응답 형식과 예시',{exact:true}).click();
   const outputGuide=frame.getByRole('dialog').locator('details').filter({has:frame.locator('summary').filter({hasText:'JSON 응답 형식과 예시'})});

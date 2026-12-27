@@ -155,6 +155,7 @@ test('direct and preset requests review compact v2 patches, recover them, and ap
   for (const mode of ['direct', 'preset']) {
     const x = await make();
     try {
+      x.app.settings.responseFormat = 'json';
       if (mode === 'preset') await applyImportedPreset(x.app, new TextEncoder().encode(JSON.stringify(samplePreset())), 'preset.json');
       x.app.s.draft.desc = '유지할 첫 줄\n원래 설명\n유지할 마지막 줄';
       x.app.s.draft.triggerscript = [{ comment: '코드 이름', type: 'start', conditions: [], effect: [{ type: 'triggerlua', code: 'local mood = "calm"\nprint(mood)' }] }];
@@ -232,6 +233,7 @@ test('array response with OOC prose creates no accepted reply or candidate', asy
 test('lore diff displays changed fields only and JSON guide uses current included refs', async () => {
   const x = await make();
   try {
+    x.app.settings.responseFormat = 'json';
     x.app.s.draft.globalLore = [{ key: 'a', content: 'hidden-old' }, { key: 'b', comment: 'B', content: 'old' }]; x.app.s.loreIncluded = [false, true];
     const view = x.app.diffView({ before: structuredClone(x.app.s.draft), packet: { task: 'lorebook', data: { upsert: [{ ref: 'l1', entry: { content: 'new' } }], remove: [] } } });
     assert.match(view.textContent, /old/); assert.match(view.textContent, /new/); assert.doesNotMatch(view.textContent, /hidden-old/);
@@ -807,6 +809,7 @@ test('folder scopeOnly is rejected, workshop summary mode shows in mode-strip, a
 test('workshop plain-text response with no JSON asks user via confirmPlainReply (reply, retry, stop) while non-workshop rejects it', async () => {
   const x = await make();
   try {
+    x.app.settings.responseFormat = 'json';
     // 1) Choosing "reply" accepts plain prose as conversation reply with zero draft/candidate mutation.
     x.app.task = 'workshop'; x.app.s.requests.workshop = '장르 추천해 줘';
     x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: '어반 판타지와 추리물의 결합을 추천합니다.' }; };
@@ -906,6 +909,7 @@ test('sendRequest transparently normalizes bare task data with missing empty def
 test('v1.2.4 UI regressions: {{user}} plain reply opens confirmPlainReply and file picker does not drop slow selections on window focus', async () => {
   const x = await make();
   try {
+    x.app.settings.responseFormat = 'json';
     // Plain prose containing {{user}} and {{char}} must open confirmPlainReply in workshop.
     x.app.task = 'workshop'; x.app.s.requests.workshop = '도입부 아이디어';
     x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: '{{user}}와 {{char}}가 비 오는 정거장에서 만나는 도입부를 추천합니다.' }; };
@@ -981,6 +985,7 @@ test('v1.2.5 UI regressions: JS-style JSON prompts syntax retry instead of plain
 test('v1.2.6 UI regressions: workshop plain prose containing CSS rules or {hp: 10} opens confirmPlainReply instead of syntax retry', async () => {
   const x = await make();
   try {
+    x.app.settings.responseFormat = 'json';
     const replyText = '상태창은 .status { color: red; text-align: center; }로 꾸미고 변수는 {hp: 10, mp: 5}처럼 잡으면 좋습니다.';
     x.app.task = 'workshop'; x.app.s.requests.workshop = '상태창 디자인 방향 추천해 줘';
     x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: replyText }; };
@@ -2154,6 +2159,7 @@ test('v1.3.3 OOC plain-text reply recovery and overview task sync', async () => 
 
     // 3) workshop retries once, receives '## OOC Response' again -> error bubble offers one-click recovery.
     x.calls.length = 0;
+    x.app.settings.responseFormat = 'json';
     x.app.switchTab('overview');
     x.app.s.requests.workshop = '피드백 부탁해';
     x.app.confirmPlainReply = async () => 'retry';
@@ -2169,6 +2175,335 @@ test('v1.3.3 OOC plain-text reply recovery and overview task sync', async () => 
     assert.doesNotMatch(x.app.s.thread.at(-1).content, /^## OOC Response/);
     assert.match(x.app.s.thread.at(-1).content, /좋은 설정이에요, 사용자님/);
     assert.equal(x.app.s.candidates.length, 0);
+  } finally { x.close(); }
+});
+
+test('v1.4.0 hybrid response format E2E: default hybrid, frictionless prose, multi-block apply/undo, auto-repair, schema retry, salvage', async () => {
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+    // 1) Default is 'hybrid'; settings modal toggles to 'json' and saves, then back to 'hybrid'.
+    assert.equal(x.app.settings.responseFormat, 'hybrid');
+    const pSettings = x.app.showSettings();
+    await wait();
+    const rfSelect = doc.querySelector('.modal select[aria-label="LLM 응답 형식"]');
+    assert.ok(rfSelect);
+    assert.equal(rfSelect.value, 'hybrid');
+    rfSelect.value = 'json';
+    rfSelect.dispatchEvent(new x.dom.window.Event('change'));
+    button(x.dom, '저장').click();
+    await pSettings;
+    assert.equal(x.app.settings.responseFormat, 'json');
+    assert.equal(JSON.parse(x.store.get(PREFIX + 'settings')).responseFormat, 'json');
+    x.app.settings.responseFormat = 'hybrid';
+
+    // 2) Frictionless plain markdown / OOC response in hybrid + workshop opens NO modal.
+    let plainModalOpened = false;
+    x.app.confirmPlainReply = async () => { plainModalOpened = true; return 'stop'; };
+    x.app.switchTab('overview');
+    x.app.s.requests.workshop = '연령선 피드백 줘';
+    x.app.api.runLLMModel = async () => ({ type: 'success', result: '## OOC Response\n\n연령선을 3단계로 나누면 명확합니다.' });
+    await x.app.sendRequest();
+    assert.equal(plainModalOpened, false);
+    assert.equal(x.app.s.candidates.length, 0);
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
+    assert.doesNotMatch(x.app.s.thread.at(-1).content, /^## OOC Response/);
+    assert.match(x.app.s.thread.at(-1).content, /연령선을 3단계로/);
+
+    // 3) Multi-block botbuilder-proposal apply + undo.
+    x.app.s.draft.desc = '그는 온화한 안내인이다.';
+    x.app.touch();
+    x.app.s.requests.workshop = '성격을 고치고 항구 로어북을 추가해 줘';
+    x.app.api.runLLMModel = async () => ({
+      type: 'success',
+      result: [
+        '설명 수정과 로어북 추가를 제안합니다.',
+        '```botbuilder-proposal',
+        '{"task":"description","field":"text"}',
+        '<<<BEFORE>>>',
+        '온화한',
+        '<<<AFTER>>>',
+        '신중한',
+        '<<<END>>>',
+        '```',
+        '```botbuilder-proposal',
+        '{"task":"lorebook","ref":null,"comment":"항구","key":"항구","mode":"normal"}',
+        '<<<CONTENT>>>',
+        '안개 낀 항구다.',
+        '<<<END>>>',
+        '```',
+      ].join('\n'),
+    });
+    await x.app.sendRequest();
+    assert.equal(x.app.s.candidates.length, 1);
+    x.app.applyCandidate(x.app.s.candidates[0]);
+    assert.equal(x.app.s.draft.desc, '그는 신중한 안내인이다.');
+    assert.equal(x.app.s.draft.globalLore.length, 1);
+    x.app.undoApplied();
+    assert.equal(x.app.s.draft.desc, '그는 온화한 안내인이다.');
+    assert.equal(x.app.s.draft.globalLore.length, 0);
+
+    // 4) Non-workshop prose + broken fenced JSON auto-repairs in 1 call and keeps prose in reply.
+    x.calls.length = 0;
+    x.app.switchTab('description');
+    x.app.s.requests.description = '설명 교체';
+    x.app.api.runLLMModel = async (opts) => {
+      x.calls.push(opts);
+      return {
+        type: 'success',
+        result: '설명 초안을 보냈습니다.\n\n```botbuilder-proposal\n{"task":"description","field":"text",}\n<<<CONTENT>>>\n새 설명 본문\n<<<END>>>\n```',
+      };
+    };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 1);
+    assert.match(x.app.s.thread.at(-1).content, /설명 초안을 보냈습니다/);
+    assert.match(x.app.s.thread.at(-1).content, /후행 쉼표 1개 제거/);
+
+    // 5) schemaValidation error offers 1-time confirmRetry and succeeds on retry.
+    x.calls.length = 0;
+    x.app.switchTab('lorebook');
+    x.app.s.requests.lorebook = '로어북 수정';
+    let retryPurpose = null;
+    x.app.confirmRetry = async (purpose) => { retryPurpose = purpose; return true; };
+    const seq = [
+      '```botbuilder-proposal\n{"task":"lorebook","ref":"l99","field":"content"}\n<<<CONTENT>>>\n없는 참조\n<<<END>>>\n```',
+      '```botbuilder-proposal\n{"task":"lorebook","ref":null,"comment":"정상","key":"정상"}\n<<<CONTENT>>>\n정상 내용\n<<<END>>>\n```',
+    ];
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: seq.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 2);
+    assert.match(retryPurpose, /응답 구조가 작업 규칙과 맞지 않습니다/);
+    assert.equal(x.app.s.candidates.at(-1).packet.data.upsert[0].entry.content, '정상 내용');
+
+    // 6) 2-of-3 block salvage keeps valid 2 blocks and reports blockErrors in chat notes.
+    x.app.s.requests.lorebook = '3개 추가';
+    x.app.api.runLLMModel = async () => ({
+      type: 'success',
+      result: [
+        '```botbuilder-proposal\n{"task":"lorebook","ref":null,"comment":"A","key":"a"}\n<<<CONTENT>>>\nA\n<<<END>>>\n```',
+        '```botbuilder-proposal\n{"task":"lorebook","ref":null, bad}\n<<<CONTENT>>>\nB\n<<<END>>>\n```',
+        '```botbuilder-proposal\n{"task":"lorebook","ref":null,"comment":"C","key":"c"}\n<<<CONTENT>>>\nC\n<<<END>>>\n```',
+      ].join('\n'),
+    });
+    await x.app.sendRequest();
+    assert.equal(x.app.s.candidates.at(-1).packet.data.upsert.length, 2);
+    assert.match(x.app.s.thread.at(-1).content, /일부 제안 블록 1개를 건너뛰었습니다/);
+  } finally { x.close(); }
+});
+
+test('Astra v1.4.0 audit UI regressions: M9 no-progress guard, M10 atomic retry, M11 promptDraft refresh, N4 post-retry plain reply, N8 hybrid dialog wording', async () => {
+  const x = await make();
+  try {
+    const doc = x.dom.window.document;
+
+    // M9: repeated workshop prose + plan stops after 2 calls instead of looping to chunkMax (8).
+    x.calls.length = 0;
+    x.app.switchTab('overview');
+    x.app.s.requests.workshop = '분할 계획 세워 줘';
+    x.app.api.runLLMModel = async (opts) => {
+      x.calls.push(opts);
+      return { type: 'success', result: '## OOC Response\n계획부터 설명합니다.\n```bb-plan\n[{"title":"1단계","instruction":"작성"}]\n```' };
+    };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 2);
+    assert.match(x.app.s.thread.at(-1).content, /진행 없는 plan 전용 응답이 반복/);
+
+    // M10: rejected classic response with missing block + bad ref must NOT leak missing record into successful retry.
+    x.calls.length = 0;
+    x.app.switchTab('lorebook');
+    x.app.s.draft.globalLore = [];
+    x.app.touch();
+    x.app.confirmRetry = async () => true;
+    const seq = [
+      JSON.stringify({ schemaVersion: 2, task: 'lorebook', data: { upsert: [{ ref: 'l9', entry: { content: 'bad' } }, { ref: null, entry: { key: 'k', content: { block: 'gone1' } } }], remove: [] } }),
+      '```bb-proposal\n{"task":"lorebook","ref":null,"comment":"정상","key":"ok"}\n<<<CONTENT>>>\n완료\n<<<END>>>\n```',
+    ];
+    x.app.s.requests.lorebook = '로어북 추가';
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: seq.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 2, 'must not fire a stale 3rd supplementary request');
+    assert.equal(x.app.s.candidates.at(-1).packet.data.upsert.length, 1);
+    assert.equal(x.app.s.candidates.at(-1).missing, undefined);
+
+    // M11: untouched promptDraft refreshes when responseFormat switches hybrid -> json, while custom draft stays intact.
+    const pHybrid = x.app.showPrompt('description');
+    await wait();
+    assert.match(doc.querySelector('.modal textarea').value, /안정형 제안 블록 형식/);
+    x.app.activeModal.close(null); await pHybrid;
+    x.app.settings.responseFormat = 'json';
+    const pJson = x.app.showPrompt('description');
+    await wait();
+    assert.doesNotMatch(doc.querySelector('.modal textarea').value, /안정형 제안 블록 형식/);
+    assert.match(doc.querySelector('.modal textarea').value, /schemaVersion:2/);
+    x.app.activeModal.close(null); await pJson;
+
+    // N4: post-retry plain workshop reply accepted cleanly in hybrid mode without becoming a noJson error.
+    x.calls.length = 0;
+    x.app.settings.responseFormat = 'hybrid';
+    x.app.switchTab('overview');
+    x.app.s.requests.workshop = '피드백';
+    x.app.confirmRetry = async () => true;
+    const seqN4 = [
+      '```bb-proposal\n{"task":"lorebook","ref":"l99"}\n<<<CONTENT>>>\nbad\n<<<END>>>\n```',
+      '## OOC Response\n[1단계] 먼저 연령선을 정리하는 편이 좋습니다.',
+    ];
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: seqN4.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 2);
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
+    assert.match(x.app.s.thread.at(-1).content, /연령선을 정리하는 편이/);
+
+    // N8: hybrid confirmPlainReply dialog shows '제안 블록으로 다시 요청'.
+    const real = Object.getPrototypeOf(x.app).confirmPlainReply.bind(x.app);
+    const pendingDialog = real('일반 문장', 'description');
+    await wait();
+    const labels = [...doc.querySelectorAll('.modal .modalfoot button')].map((b) => b.textContent);
+    assert.deepEqual(labels, ['중단', '제안 블록으로 다시 요청', '대화 답변으로 받기']);
+    doc.querySelector('.modal .modalfoot button').click();
+    assert.equal(await pendingDialog, 'stop');
+  } finally { x.close(); }
+});
+
+test('Astra v1.4.0 re-verification UI: M9 plan advancement, M10 excluded-lore prose isolation, M11 saved default refresh, N3/N4 no false retry', async () => {
+  const { defaultPrompt } = await import('../src/core.js');
+  const savedOldDefault = defaultPrompt('description'); // byte-exact v1.3.3 JSON default
+  const x = await make({ [PREFIX + 'prompt:description']: JSON.stringify(savedOldDefault) });
+  try {
+    const doc = x.dom.window.document;
+
+    // M11: saved untouched default refreshes in showPrompt to match active responseFormat bidirectionally.
+    const pHybrid = x.app.showPrompt('description');
+    await wait();
+    assert.match(doc.querySelector('.modal textarea').value, /안정형 제안 블록 형식/);
+    assert.ok(x.app.previewRequest('description').messages[0].content.startsWith(doc.querySelector('.modal textarea').value));
+    x.app.activeModal.close(null); await pHybrid;
+
+    x.app.settings.responseFormat = 'json';
+    const pJson = x.app.showPrompt('description');
+    await wait();
+    assert.doesNotMatch(doc.querySelector('.modal textarea').value, /안정형 제안 블록 형식/);
+    assert.match(doc.querySelector('.modal textarea').value, /schemaVersion:2/);
+    x.app.activeModal.close(null); await pJson;
+    x.app.settings.responseFormat = 'hybrid';
+
+    // M9: 2-step plan where step 1 is a legitimate no-op (omitting plan) still advances to step 2 (3 calls total).
+    x.calls.length = 0;
+    x.app.switchTab('overview');
+    x.app.s.draft.desc = '초안';
+    x.app.s.requests.workshop = '두 단계 진행';
+    const seqM9 = [
+      '```bb-proposal\n{"task":"description","text":"1단계 수정"}\n```\n```bb-plan\n[{"title":"점검","instruction":"불필요하면 생략"},{"title":"로어 추가","instruction":"항구 추가"}]\n```',
+      '```bb-proposal\n{"task":"description","text":"1단계 수정"}\n```',
+      '```bb-proposal\n{"task":"lorebook","ref":null,"key":"항구","comment":"항구"}\n<<<CONTENT>>>\n새 항구\n<<<END>>>\n```',
+    ];
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: seqM9.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 3);
+    assert.equal(x.app.s.candidates.at(-1).packets.length, 2);
+
+    // M10: rejected continuation step targeting excluded lorebook must NOT leak its explanatory prose into partial message.
+    x.calls.length = 0;
+    x.app.s.draft.globalLore = [{ comment: 'secret', key: 'sec', secondkey: '', content: 'old', mode: 'normal', insertorder: 100, alwaysActive: false, selective: false }];
+    x.app.s.loreIncluded = [false];
+    x.app.touch();
+    x.app.switchTab('lorebook');
+    x.app.s.requests.lorebook = '추가 후 계속';
+    const seqM10 = [
+      '첫 항목 설명\n```bb-proposal\n{"task":"lorebook","ref":null,"key":"ok","comment":"ok"}\n<<<CONTENT>>>\nnew entry\n<<<END>>>\n```\n```bb-plan\n[{"title":"다음","instruction":"l0 수정"}]\n```',
+      '제외된 로어북 설명 LEAK_PROSE\n```bb-proposal\n{"task":"lorebook","ref":"l0","field":"content"}\n<<<CONTENT>>>\nblocked\n<<<END>>>\n```',
+    ];
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: seqM10.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.app.s.candidates.at(-1).packets.length, 1);
+    assert.doesNotMatch(x.app.s.thread.at(-1).content, /LEAK_PROSE/);
+    assert.match(x.app.s.thread.at(-1).content, /제외한 로어북/);
+
+    // N3: unmatched fenced Lua patch triggers ZERO schema retries.
+    x.calls.length = 0;
+    x.app.s.draft.triggerscript = [{ comment: 'lua', type: 'start', conditions: [], effect: [{ type: 'triggerlua', code: 'local x=0' }] }];
+    x.app.touch();
+    x.app.switchTab('lua');
+    x.app.s.requests.lua = '수정';
+    let retryCount = 0;
+    x.app.confirmRetry = async () => { retryCount++; return true; };
+    x.app.api.runLLMModel = async (opts) => {
+      x.calls.push(opts);
+      return { type: 'success', result: '```bb-proposal\n{"task":"lua","ref":"s0_0"}\n<<<BEFORE>>>\nlocal x = 0\n<<<AFTER>>>\nlocal x=1\n<<<END>>>\n```' };
+    };
+    await x.app.sendRequest();
+    assert.equal(retryCount, 0);
+    assert.equal(x.calls.length, 1);
+    assert.equal(x.app.s.thread.at(-1).error, true);
+
+    // N4: workshop reply with fenced JS example containing {"data":[1,2]} accepts cleanly with 0 retries & 0 candidates.
+    x.calls.length = 0;
+    retryCount = 0;
+    const prevCands = x.app.s.candidates.length;
+    x.app.switchTab('overview');
+    x.app.s.requests.workshop = 'JS 예시 보여 줘';
+    x.app.api.runLLMModel = async (opts) => {
+      x.calls.push(opts);
+      return { type: 'success', result: '다음처럼 쓸 수 있습니다:\n```js\nconst obj = {"data":[1,2]};\n```' };
+    };
+    await x.app.sendRequest();
+    assert.equal(retryCount, 0);
+    assert.equal(x.app.s.candidates.length, prevCands);
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
+    assert.match(x.app.s.thread.at(-1).content, /const obj/);
+  } finally { x.close(); }
+});
+
+test('Astra final 4 fixes UI: M9 shortened plan advancement and hybrid plain prose continuation no-op', async () => {
+  const x = await make();
+  try {
+    // 1) Shortened plan [Check desc, Write greeting] -> prose + [Write greeting] -> greeting proposal (3 calls, no abort).
+    x.calls.length = 0;
+    x.app.settings.responseFormat = 'hybrid';
+    x.app.switchTab('overview');
+    x.app.s.draft.desc = '초안';
+    x.app.s.requests.workshop = '설명 점검 후 인사말 작성';
+    const seqShort = [
+      '```bb-plan\n[{"title":"Check desc","instruction":"설명 점검"},{"title":"Write greeting","instruction":"인사말 작성"}]\n```',
+      '설명 점검 결과 변경할 부분이 없습니다.\n```bb-plan\n[{"title":"Write greeting","instruction":"인사말 작성"}]\n```',
+      '```bb-proposal\n{"task":"greeting","text":"새 인사말"}\n```',
+    ];
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: seqShort.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 3);
+    assert.equal(x.app.s.candidates.at(-1).packet.data.changes[0].data.text, '새 인사말');
+    assert.match(x.app.s.thread.at(-1).content, /설명 점검 결과 변경할 부분이 없습니다/);
+    assert.doesNotMatch(x.app.s.thread.at(-1).content, /진행 없는 plan 전용 응답/);
+
+    // 2) Plain hybrid prose no-op during continuation (with parts.length === 0) advances to step 2 (3 calls).
+    x.calls.length = 0;
+    x.app.s.requests.workshop = '설명 점검 후 인사말 작성 (무블록)';
+    const seqPlain0 = [
+      '```bb-plan\n[{"title":"Check desc","instruction":"설명 점검"},{"title":"Write greeting","instruction":"인사말 작성"}]\n```',
+      'Description already fits.',
+      '```bb-proposal\n{"task":"greeting","text":"두 번째 인사말"}\n```',
+    ];
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: seqPlain0.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 3);
+    assert.equal(x.app.s.candidates.at(-1).packet.data.changes[0].data.text, '두 번째 인사말');
+    assert.match(x.app.s.thread.at(-1).content, /Description already fits\./);
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
+
+    // 3) Plain hybrid prose no-op during continuation AFTER an initial edit (parts.length === 1) still advances to step 2 (3 calls).
+    x.calls.length = 0;
+    x.app.s.requests.workshop = '초기 수정 후 설명 점검 및 인사말 작성';
+    const seqPlain1 = [
+      '```bb-proposal\n{"task":"description","text":"1단계 설명"}\n```\n```bb-plan\n[{"title":"Check desc","instruction":"설명 점검"},{"title":"Write greeting","instruction":"인사말 작성"}]\n```',
+      'Description already fits.',
+      '```bb-proposal\n{"task":"greeting","text":"세 번째 인사말"}\n```',
+    ];
+    x.app.api.runLLMModel = async (opts) => { x.calls.push(opts); return { type: 'success', result: seqPlain1.shift() }; };
+    await x.app.sendRequest();
+    assert.equal(x.calls.length, 3);
+    assert.equal(x.app.s.candidates.at(-1).packets.length, 2);
+    assert.equal(x.app.s.candidates.at(-1).packets[1].data.changes[0].data.text, '세 번째 인사말');
+    assert.match(x.app.s.thread.at(-1).content, /Description already fits\./);
+    assert.equal(x.app.s.thread.at(-1).error, undefined);
   } finally { x.close(); }
 });
 

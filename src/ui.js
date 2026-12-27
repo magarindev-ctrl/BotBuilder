@@ -6,7 +6,7 @@ import {
   isLoreFolder, newLoreFolder, loreTree, loreDescendants, loreSelection, loreSelectionAfterPacket,
   reconcileLoreSelection, validateLoreSelection, PREFIX, FIELDS, OPTIONAL_FIELDS, INTEROP_DRAFT_FIELDS,
   TASKS, clone, equal, stable, uid, tick, assert, editable, blankCharacter, newSession,
-  sessionFromCharacter, snapshot, restoreSnapshot, luaEntries, defaultPrompt, formatFor,
+  sessionFromCharacter, snapshot, restoreSnapshot, luaEntries, defaultPrompt, isBuiltinDefaultSystem, formatFor, hybridFormatFor, stripLeadingOocHeading,
   composeMessages, parseResponse, applyPacket, mergeCharacter, listCharacters, saveExisting, saveNew, callModel,
   regexTest, proposalDiff, removeAdditionalAssets, renameAdditionalAsset, renameEmotionImage, removeEmotionImages,
   luaFirstTriggers, reviewPacket, withCharacterIcon, cbsIssues, hydrateMetaFields,
@@ -73,20 +73,15 @@ const TASK_SCOPE = {
   choiceGreeting: '첫 메시지·상황 목록·변수·Lua·정규식을 한 묶음으로 작성합니다.',
 };
 const VALID_MODELS = ['submodel', 'model', 'otherAx'];
+const VALID_RESPONSE_FORMATS = ['hybrid', 'json'];
 const SETTINGS = {
   model: 'submodel', timeout: 900, maxInputChars: DEFAULT_INPUT_CHARS, inputLimitVersion: INPUT_LIMIT_VERSION,
-  theme: 'system', chunking: true, chunkTokens: 5000, chunkMax: 8, historyTurns: 12,
+  theme: 'system', responseFormat: 'hybrid', chunking: true, chunkTokens: 5000, chunkMax: 8, historyTurns: 12,
   autoCompact: DEFAULT_AUTO_COMPACT, compactThresholdChars: DEFAULT_COMPACT_THRESHOLD_CHARS,
   notifyOnComplete: false, notifySound: true,
   listNavWidth: null, collapsedLists: {},
 };
 const LIST_NAV_MIN = 120, LIST_NAV_DEFAULT = 170;
-
-function stripLeadingOocHeading(text) {
-  const trimmed = String(text ?? '').trim();
-  const stripped = trimmed.replace(/^(?:#{1,3}\s*OOC(?:\s+Response)?|\[OOC\])[ \t]*\r?\n+/i, '').trim();
-  return stripped || trimmed;
-}
 
 export class Workshop {
   fitRequestInput() {
@@ -495,6 +490,7 @@ export class Workshop {
       }
     } catch {}
     if (!VALID_MODELS.includes(this.settings.model)) this.settings.model = 'submodel';
+    if (!VALID_RESPONSE_FORMATS.includes(this.settings.responseFormat)) this.settings.responseFormat = 'hybrid';
     if (!Number.isFinite(this.settings.timeout) || this.settings.timeout < 10 || this.settings.timeout > 3600) this.settings.timeout = 900;
     Object.assign(this.settings, migrateInputSettings(this.settings));
     if (!['system', 'light', 'dark'].includes(this.settings.theme)) this.settings.theme = 'system';
@@ -2014,12 +2010,13 @@ export class Workshop {
     const usePreset = forcePreset || this.s.preset.mode === 'preset';
     const session = override.session ?? this.s;
     const comp = session.compaction;
+    const rf = VALID_RESPONSE_FORMATS.includes(this.settings.responseFormat) ? this.settings.responseFormat : 'hybrid';
     const direct = composeMessages(
       usePreset ? { ...session, thread: [] } : session,
       task,
       override.text ?? this.requestWithScope(task).text,
-      this.prompts[task] ?? defaultPrompt(task),
-      { ...chunkOptions(this.settings), ...historyOptions(this.settings), cacheSplit: !usePreset && !override.focus, draftSummary: task === 'workshop' && session.workshopSummary === true, referenceSummary: task !== 'workshop' && session.referenceSummary === true, focus: override.focus, compaction: comp },
+      this.prompts[task] ?? defaultPrompt(task, { responseFormat: rf }),
+      { ...chunkOptions(this.settings), ...historyOptions(this.settings), responseFormat: rf, cacheSplit: !usePreset && !override.focus, draftSummary: task === 'workshop' && session.workshopSummary === true, referenceSummary: task !== 'workshop' && session.referenceSummary === true, focus: override.focus, compaction: comp },
     );
     const report = usePreset ? assemblePreset(session.preset, session, task, direct, { ...historyOptions(this.settings), compaction: comp }) : { messages: direct, trace: [], issues: [], notes: [], globals: {} };
     if (!override.focus && this.settings.autoCompact === true && shouldAutoCompact({ thread: session.thread, compaction: comp, enabled: true, thresholdChars: this.settings.compactThresholdChars }).shouldCompact) {
@@ -2133,28 +2130,50 @@ export class Workshop {
     let missing = [];
     const receive = async (text, draft) => {
       const parsed = parseResponse(text, task, draft, true, { salvage: true });
-      if (parsed.repairs?.length) { notes.push('응답 JSON의 ' + parsed.repairs.join(', ') + '. 구조 검증을 통과해 그대로 읽었습니다.'); delete parsed.repairs; }
-      if (parsed.missing?.length) { missing.push(...parsed.missing); delete parsed.missing; }
-      if (parsed.data === null) return parsed;
-      return reviewPacket(parsed, draft, (item) => { assert(!job.cancelled, '요청을 취소했습니다.'); return this.chooseTextRange(item); });
+      const stepNotes = [];
+      const stepMissing = [];
+      let stepProse = null;
+      if (parsed.repairs?.length) { stepNotes.push('응답 JSON의 ' + parsed.repairs.join(', ') + '. 구조 검증을 통과해 그대로 읽었습니다.'); delete parsed.repairs; }
+      if (parsed.blockErrors?.length) { stepNotes.push(`일부 제안 블록 ${parsed.blockErrors.length}개를 건너뛰었습니다: ` + parsed.blockErrors.join(' / ')); delete parsed.blockErrors; }
+      if (parsed.missing?.length) { stepMissing.push(...parsed.missing); delete parsed.missing; }
+      if (parsed.prose) { if (task !== 'workshop') stepProse = parsed.prose; delete parsed.prose; }
+      const reviewed = parsed.data === null
+        ? parsed
+        : await reviewPacket(parsed, draft, (item) => { assert(!job.cancelled, '요청을 취소했습니다.'); return this.chooseTextRange(item); });
+      const commit = () => {
+        if (stepNotes.length) notes.push(...stepNotes);
+        if (stepMissing.length) missing.push(...stepMissing);
+        if (stepProse) replies.push(stepProse);
+      };
+      return { packet: reviewed, commit };
     };
     const ask = async (stepMessages, stepText, stepAttachments = { images: [], files: [] }, stepFocus = null) => {
+      const rf = VALID_RESPONSE_FORMATS.includes(this.settings.responseFormat) ? this.settings.responseFormat : 'hybrid';
+      const acceptIfHybridWorkshopPlain = (err) => (
+        rf === 'hybrid' && task === 'workshop' && err?.noJson && typeof raw === 'string' && raw.trim()
+          ? { packet: { schemaVersion: 2, task, plainReply: stripLeadingOocHeading(raw), data: null }, commit: () => {}, continuePlan: true }
+          : null
+      );
       raw = await callModel(this.api, stepMessages, this.settings.model, this.settings.timeout, job);
       guard('요청 이후 작업 대상·원고·프롬프트가 바뀌어 응답을 폐기했습니다.');
       try { return await receive(raw, staged); } catch (error) {
+        const directPlain = acceptIfHybridWorkshopPlain(error);
+        if (directPlain) return directPlain;
         if (error.noJson && typeof raw === 'string' && raw.trim() && !parts.length) {
           const action = await this.confirmPlainReply(raw.trim(), task);
           guard('요청 이후 작업 대상·원고·프롬프트가 바뀌어 응답을 폐기했습니다.');
           if (action === 'reply') {
             const cleaned = stripLeadingOocHeading(raw);
             notes.push(task === 'workshop' ? 'JSON 형식 없이 받은 응답을 사용자 확인 후 대화 답변(원고 변경 없음)으로 반영했습니다.' : 'JSON 형식 없이 받은 응답을 사용자 확인 후 대화 답변(원고 변경 없음)으로 반영했습니다. 자유로운 검토·의논에는 요청 종류를 ‘설계 대화’로 두면 안정적입니다.');
-            return { schemaVersion: 2, task, plainReply: cleaned, data: null };
+            return { packet: { schemaVersion: 2, task, plainReply: cleaned, data: null }, commit: () => {} };
           }
           if (action !== 'retry') { error.message += ' (재요청하지 않았습니다)'; throw error; }
-          const hint = task === 'workshop'
-            ? '[주의] 직전 응답에 JSON 객체가 없었다. OOC 제목이나 일반 설명문 없이, 응답 전체를 {"schemaVersion":2,"task":"workshop","data":{"reply":"…","changes":[]}} 형식의 JSON 객체 하나로만 작성하라.'
-            : `[주의] 직전 응답에 JSON 객체가 없었다. OOC 제목이나 일반 해설 없이, 응답 전체를 {"schemaVersion":2,"task":"${task}","data":...} 형식의 JSON 객체 하나로만 작성하라.`;
-          notes.push('JSON 형식이 없어 한 번 다시 요청했습니다.');
+          const hint = rf === 'hybrid'
+            ? `[주의] 직전 응답에 제안 블록이 없었다. 원고 수정안을 제안할 때는 \`\`\`botbuilder-proposal 블록(첫 줄 짧은 JSON 헤더 + <<<CONTENT>>>/<<<BEFORE>>>/<<<AFTER>>>/<<<END>>> 원문 섹션)으로 작성하라.`
+            : task === 'workshop'
+              ? '[주의] 직전 응답에 JSON 객체가 없었다. OOC 제목이나 일반 설명문 없이, 응답 전체를 {"schemaVersion":2,"task":"workshop","data":{"reply":"…","changes":[]}} 형식의 JSON 객체 하나로만 작성하라.'
+              : `[주의] 직전 응답에 JSON 객체가 없었다. OOC 제목이나 일반 해설 없이, 응답 전체를 {"schemaVersion":2,"task":"${task}","data":...} 형식의 JSON 객체 하나로만 작성하라.`;
+          notes.push(rf === 'hybrid' ? '제안 블록이 없어 한 번 다시 요청했습니다.' : 'JSON 형식이 없어 한 번 다시 요청했습니다.');
           const retry = this.previewRequest(task, false, { session: stagedSession(), text: stepText + '\n\n' + hint, images: stepAttachments.images, files: stepAttachments.files, focus: stepFocus });
           assert(!retry.issues.length, '프리셋 조립 오류:\n' + retry.issues.join('\n'));
           inputSize(retry.messages, this.settings.maxInputChars);
@@ -2163,9 +2182,10 @@ export class Workshop {
           return receive(raw, staged);
         }
         let hint, purpose, note;
-        if (error.truncated && options.chunking) { purpose = '응답이 중간에 끊겼습니다'; note = '응답이 끊겨 더 작은 구간으로 다시 요청했습니다.'; hint = '[주의] 직전 응답이 중간에 끊겼다. 이번에는 훨씬 작은 자립 구간 하나만 data에 완성하고 나머지는 모두 plan으로 넘겨라.'; }
-        else if (error.syntax) { purpose = '응답의 JSON 문법이 깨졌습니다'; note = '응답의 JSON 문법이 깨져 한 번 다시 요청했습니다.'; hint = `[주의] 직전 응답의 JSON 문법이 깨졌다(${error.detail}). 문자열 안의 큰따옴표는 \\", 줄바꿈은 \\n, 역슬래시는 \\\\로 이스케이프하고, 코드·긴 본문은 JSON 뒤의 <<<이름>>> 블록으로 보내라.`; }
-        else if (error.blocks) { purpose = '응답의 블록 참조 형식이 잘못됐습니다'; note = '블록 참조 형식이 잘못돼 한 번 다시 요청했습니다.'; hint = `[주의] 직전 응답의 블록 참조가 잘못됐다(${error.message}). 블록을 쓸 자리에는 반드시 {"block":"이름"} 객체를 넣고, 블록 이름만 쓰거나 "<<<이름>>>" 문자열로 쓰지 마라. 보낸 블록은 모두 JSON에서 참조해야 하며, JSON이 참조한 블록은 모두 보내야 한다.`; }
+        if (error.truncated && options.chunking) { purpose = '응답이 중간에 끊겼습니다'; note = '응답이 끊겨 더 작은 구간으로 다시 요청했습니다.'; hint = rf === 'hybrid' ? '[주의] 직전 응답이 중간에 끊겼다. 이번에는 더 작은 자립 수정안 하나만 ```botbuilder-proposal 블록에 완성하고 나머지는 ```botbuilder-plan 블록으로 넘겨라.' : '[주의] 직전 응답이 중간에 끊겼다. 이번에는 훨씬 작은 자립 구간 하나만 data에 완성하고 나머지는 모두 plan으로 넘겨라.'; }
+        else if (error.syntax) { purpose = '응답의 JSON 문법이 깨졌습니다'; note = '응답의 JSON 문법이 깨져 한 번 다시 요청했습니다.'; hint = rf === 'hybrid' ? `[주의] 직전 응답의 문법이 깨졌다(${error.detail}). 긴 본문·코드·따옴표가 많은 내용은 JSON 문자열 대신 \`\`\`botbuilder-proposal 블록과 <<<CONTENT>>>/<<<BEFORE>>>/<<<AFTER>>>/<<<END>>> 원문 섹션으로 보내라.` : `[주의] 직전 응답의 JSON 문법이 깨졌다(${error.detail}). 문자열 안의 큰따옴표는 \\", 줄바꿈은 \\n, 역슬래시는 \\\\로 이스케이프하고, 코드·긴 본문은 JSON 뒤의 <<<이름>>> 블록으로 보내라.`; }
+        else if (error.blocks) { purpose = '응답의 블록 참조 형식이 잘못됐습니다'; note = '블록 참조 형식이 잘못돼 한 번 다시 요청했습니다.'; hint = rf === 'hybrid' ? `[주의] 직전 응답의 블록 참조가 잘못됐다(${error.message}). 기존 JSON 방식에서는 {"block":"이름"} 객체를 쓰고 모든 블록 참조·정의를 일치시켜야 하며, \`\`\`botbuilder-proposal 블록의 <<<CONTENT>>>/<<<BEFORE>>>/<<<AFTER>>>/<<<END>>> 원문 섹션을 쓰면 참조 오류를 피할 수 있다.` : `[주의] 직전 응답의 블록 참조가 잘못됐다(${error.message}). 블록을 쓸 자리에는 반드시 {"block":"이름"} 객체를 넣고, 블록 이름만 쓰거나 "<<<이름>>>" 문자열로 쓰지 마라. 보낸 블록은 모두 JSON에서 참조해야 하며, JSON이 참조한 블록은 모두 보내야 한다.`; }
+        else if (error.schemaValidation) { purpose = '응답 구조가 작업 규칙과 맞지 않습니다'; note = '응답 구조 검증에 실패해 한 번 다시 요청했습니다.'; hint = rf === 'hybrid' ? `[주의] 직전 응답이 구조 검증에 실패했다(${error.message}). 허용된 필드·유효한 ref·올바른 자료형만 사용해 \`\`\`botbuilder-proposal 블록으로 다시 작성하라.` : `[주의] 직전 응답이 스키마 검증에 실패했다(${error.message}). schemaVersion:2, task:"${task}", 허용된 필드·유효한 ref·올바른 자료형만 사용해 JSON 객체 하나로 다시 작성하라.`; }
         else throw error;
         if (!await this.confirmRetry(purpose, error, hint)) { error.message += ' (재요청하지 않았습니다)'; throw error; }
         guard('요청 이후 작업 대상·원고·프롬프트가 바뀌어 응답을 폐기했습니다.');
@@ -2175,13 +2195,18 @@ export class Workshop {
         inputSize(retry.messages, this.settings.maxInputChars);
         raw = await callModel(this.api, retry.messages, this.settings.model, this.settings.timeout, job);
         guard('요청 이후 작업 대상·원고·프롬프트가 바뀌어 응답을 폐기했습니다.');
-        return receive(raw, staged);
+        try { return await receive(raw, staged); } catch (retryErr) {
+          const retryPlain = acceptIfHybridWorkshopPlain(retryErr);
+          if (retryPlain) return retryPlain;
+          throw retryErr;
+        }
       }
     };
-    const absorb = (packet, label) => {
+    const absorb = (result, label) => {
+      const { packet, commit } = result;
       guard('검토 중 원고가 변경되었습니다. 최신 원고로 다시 요청하세요.');
-      if (typeof packet.plainReply === 'string') { replies.push(packet.plainReply); return; }
-      if (packet.data === null) return;
+      if (typeof packet.plainReply === 'string') { commit(); replies.push(packet.plainReply); return; }
+      if (packet.data === null) { commit(); return; }
       const session = stagedSession();
       validateLoreSelection(packet, session);
       if (scope) {
@@ -2190,6 +2215,7 @@ export class Workshop {
         assert(packet.data.upsert.every((x) => x.ref === scope) && packet.data.remove.every((x) => x === scope), '선택한 항목 밖의 변경이 포함되어 제안을 거부했습니다.');
         if (packet.data.remove.includes(scope)) scopeRemoved = true;
       }
+      commit();
       if (task === 'workshop' && packet.data.reply) replies.push(packet.data.reply);
       if (!proposalDiff(staged, packet).length) return;
       const { plan, ...stored } = packet;
@@ -2211,10 +2237,11 @@ export class Workshop {
     try {
       let chunkAttempts = 1;
       let consecutiveEmptyPlans = 0;
-      let packet = await ask(activeMessages, requestText, { images, files });
+      let res = await ask(activeMessages, requestText, { images, files });
+      let packet = res.packet;
       let remaining = packet.plan ?? [];
-      if (packet.data === null && remaining.length) consecutiveEmptyPlans++;
-      absorb(packet, '구간 1');
+      absorb(res, '구간 1');
+      if (parts.length === 0 && remaining.length > 0) consecutiveEmptyPlans = 1;
       if (scopeRemoved) {
         if (remaining.length) notes.push('선택한 항목이 삭제되어 후속 분할 요청을 즉시 종료했습니다.');
         remaining = [];
@@ -2234,22 +2261,25 @@ export class Workshop {
         assert(!step.issues.length, '프리셋 조립 오류:\n' + step.issues.join('\n'));
         inputSize(step.messages, this.settings.maxInputChars);
         chunkAttempts++;
-        packet = await ask(step.messages, stepText, undefined, stepFocus);
+        res = await ask(step.messages, stepText, undefined, stepFocus);
+        packet = res.packet;
         const planned = packet.plan ?? remaining.slice(1);
         const prevParts = parts.length;
-        absorb(packet, `구간 ${index} · ${next.title}`);
+        absorb(res, `구간 ${index} · ${next.title}`);
         if (scopeRemoved) {
           if (planned.length) notes.push('선택한 항목이 삭제되어 후속 분할 요청을 즉시 종료했습니다.');
           remaining = [];
           break;
         }
-        if (packet.data === null && parts.length === prevParts) {
+        const planAdvanced = !packet.plan
+          || (packet.plan.length < remaining.length && !packet.plan.some((p) => stable(p) === stable(next)));
+        if (parts.length > prevParts || planAdvanced) {
+          consecutiveEmptyPlans = 0;
+        } else if (packet.plan?.length) {
           consecutiveEmptyPlans++;
           if (consecutiveEmptyPlans >= 2) { notes.push('진행 없는 plan 전용 응답이 반복되어 분할 요청을 중단했습니다.'); remaining = []; break; }
-        } else {
-          consecutiveEmptyPlans = 0;
         }
-        remaining = packet.data === null && !packet.plan ? [] : planned;
+        remaining = packet.data === null && !packet.plan && !res.continuePlan ? [] : planned;
       }
       if (missing.length) {
         const lost = missing.slice();
@@ -2268,8 +2298,8 @@ export class Workshop {
             const step = this.previewRequest(task, false, { session: stagedSession(), text: stepText, images: [], files: [], focus: supFocus });
             assert(!step.issues.length, '프리셋 조립 오류:\n' + step.issues.join('\n'));
             inputSize(step.messages, this.settings.maxInputChars);
-            packet = await ask(step.messages, stepText, undefined, supFocus);
-            absorb(packet, '결손 보충');
+            res = await ask(step.messages, stepText, undefined, supFocus);
+            absorb(res, '결손 보충');
             if (missing.length) notes.push(`보충 요청에서도 일부 항목(${missing.length}개)의 블록이 오지 않았습니다.`);
             else if (parts.length > beforeParts) notes.push(`빠진 항목 ${lost.length}개를 다시 요청해 받았습니다.`);
             else notes.push(`빠진 항목 ${lost.length}개를 다시 요청했으나 추가로 반영할 변경이 없었습니다.`);
@@ -2322,17 +2352,29 @@ export class Workshop {
   }
   async confirmPlainReply(text, task = 'workshop') {
     const h = this.h.bind(this);
+    const rf = VALID_RESPONSE_FORMATS.includes(this.settings.responseFormat) ? this.settings.responseFormat : 'hybrid';
     const isWorkshop = task === 'workshop';
     const taskLabel = TASKS[task]?.label ?? task;
-    return this.dialog('JSON 형식 없이 일반 문장으로 응답했습니다', (body) => {
+    const isHybrid = rf === 'hybrid';
+    const title = isHybrid ? '제안 블록 없이 일반 문장으로 응답했습니다' : 'JSON 형식 없이 일반 문장으로 응답했습니다';
+    const retryLabel = isHybrid ? '제안 블록으로 다시 요청' : 'JSON으로 다시 요청';
+    const lead = isHybrid
+      ? (isWorkshop
+        ? '모델이 제안 블록 없이 일반 대화문으로만 답했습니다. 원고 변경 없이 대화 답변으로 그대로 받거나, 제안 블록(`botbuilder-proposal`) 형식으로 한 번 다시 요청할 수 있습니다.'
+        : `현재 요청 종류는 ‘${taskLabel}’이지만 모델이 제안 블록(\`botbuilder-proposal\`) 없이 일반 문장으로만 답했습니다. 대화 답변으로 받아도 원고는 바뀌지 않으며, 설정 검토·의논은 ‘설계 대화’에서 요청하는 편이 안정적입니다.`)
+      : (isWorkshop
+        ? '모델이 JSON 규약 없이 일반 대화문으로만 답했습니다. 원고 변경 없이 대화 답변으로 그대로 받거나, JSON 형식으로 한 번 다시 요청할 수 있습니다.'
+        : `현재 요청 종류는 ‘${taskLabel}’이지만 모델이 JSON 규약 없이 일반 문장으로만 답했습니다. 대화 답변으로 받아도 원고는 바뀌지 않으며, 설정 검토·의논은 ‘설계 대화’에서 요청하는 편이 안정적입니다.`);
+    const foot = isHybrid
+      ? '대화 답변으로 받아도 원고는 바뀌지 않습니다. 제안 블록으로 다시 요청하면 입력 토큰이 한 번 더 듭니다.'
+      : '대화 답변으로 받아도 원고는 바뀌지 않습니다. JSON으로 다시 요청하면 입력 토큰이 한 번 더 듭니다.';
+    return this.dialog(title, (body) => {
       body.append(
-        h('p', { class: 'warn' }, isWorkshop
-          ? '모델이 JSON 규약 없이 일반 대화문으로만 답했습니다. 원고 변경 없이 대화 답변으로 그대로 받거나, JSON 형식으로 한 번 다시 요청할 수 있습니다.'
-          : `현재 요청 종류는 ‘${taskLabel}’이지만 모델이 JSON 규약 없이 일반 문장으로만 답했습니다. 대화 답변으로 받아도 원고는 바뀌지 않으며, 설정 검토·의논은 ‘설계 대화’에서 요청하는 편이 안정적입니다.`),
+        h('p', { class: 'warn' }, lead),
         h('h4', {}, '받은 응답'),
         h('pre', { class: 'diff', style: 'white-space:pre-wrap;max-height:240px;overflow:auto' }, text.length > 4000 ? text.slice(0, 4000) + '\n… (이하 생략)' : text),
-        h('p', { class: 'muted' }, '대화 답변으로 받아도 원고는 바뀌지 않습니다. JSON으로 다시 요청하면 입력 토큰이 한 번 더 듭니다.'));
-    }, [{ label: '중단', value: 'stop' }, { label: 'JSON으로 다시 요청', value: 'retry' }, { label: '대화 답변으로 받기', value: 'reply', kind: 'primary' }]).then((value) => value ?? 'stop');
+        h('p', { class: 'muted' }, foot));
+    }, [{ label: '중단', value: 'stop' }, { label: retryLabel, value: 'retry' }, { label: '대화 답변으로 받기', value: 'reply', kind: 'primary' }]).then((value) => value ?? 'stop');
   }
   async chooseTextRange({ source, edit, label, candidates }) {
     const h = this.h.bind(this);
@@ -2773,20 +2815,34 @@ export class Workshop {
       this.toast('복제 완료: ' + summaries.join(' · '));
     }
   }
+  effectivePrompt(task, rf) {
+    const saved = this.prompts[task];
+    if (!saved) return defaultPrompt(task, { responseFormat: rf });
+    if (isBuiltinDefaultSystem(task, saved.system)) {
+      return { ...saved, system: defaultPrompt(task, { responseFormat: rf }).system };
+    }
+    return saved;
+  }
   async showPrompt(task) {
-    const h = this.h.bind(this), draft = this.s.promptDrafts[task] ??= clone(this.prompts[task] ?? defaultPrompt(task));
+    const rf = VALID_RESPONSE_FORMATS.includes(this.settings.responseFormat) ? this.settings.responseFormat : 'hybrid';
+    const base = this.effectivePrompt(task, rf);
+    const existingDraft = this.s.promptDrafts[task];
+    if (existingDraft && isBuiltinDefaultSystem(task, existingDraft.system)) {
+      existingDraft.system = defaultPrompt(task, { responseFormat: rf }).system;
+    }
+    const h = this.h.bind(this), draft = this.s.promptDrafts[task] ??= clone(base);
     await this.dialog(TASKS[task].label + ' · 프롬프트', body => {
       const saved = h('p', { class: 'muted' }, '저장한 템플릿이 다음 요청에 사용됩니다. 아래 편집 중인 내용은 저장 전까지 전송되지 않습니다.');
       const actual = h('pre', { class: 'diff' });
       const preview = () => { try { const report = this.previewRequest(task); actual.textContent = (report.issues.length ? '전송할 수 없는 항목:\n' + report.issues.join('\n') + '\n\n' : '') + (report.notes?.length ? '참고:\n' + report.notes.join('\n') + '\n\n' : '') + JSON.stringify(report.messages, null, 2); } catch (e) { actual.textContent = e.message; } };
       const system = this.field('시스템 프롬프트 전체', draft.system, v => { draft.system = v; this.touch(false); }, { class: 'code', style: 'min-height:220px' });
       const user = this.field('사용자 프롬프트 템플릿', draft.user, v => { draft.user = v; this.touch(false); }, { class: 'code', style: 'min-height:230px' });
-      body.append(saved, system, user, h('details', {}, h('summary', {}, 'JSON 응답 형식과 예시'), h('pre', { class: 'diff' }, formatFor(task, this.s))), h('div', { class: 'row' }, this.b('프롬프트 저장', async () => {
-        composeMessages(this.s, task, this.s.requests[task] ?? '', draft);
+      body.append(saved, system, user, h('details', {}, h('summary', {}, rf === 'hybrid' ? '안정형 제안 블록 형식과 예시' : 'JSON 응답 형식과 예시'), h('pre', { class: 'diff' }, rf === 'hybrid' ? hybridFormatFor(task, this.s) : formatFor(task, this.s))), h('div', { class: 'row' }, this.b('프롬프트 저장', async () => {
+        composeMessages(this.s, task, this.s.requests[task] ?? '', draft, { responseFormat: rf });
         await this.store('prompt:' + task, draft); this.prompts[task] = clone(draft); this.s.promptRevision++; this.touch(false); preview(); saved.textContent = '저장했습니다. 다음 요청부터 이 프롬프트를 사용합니다.';
       }, 'primary'), this.b('기본값으로 초기화', async () => {
         await this.api.pluginStorage.removeItem(PREFIX + 'prompt:' + task); delete this.prompts[task];
-        const defaults = defaultPrompt(task); Object.assign(draft, defaults);
+        const defaults = defaultPrompt(task, { responseFormat: rf }); Object.assign(draft, defaults);
         system.querySelector('textarea').value = draft.system; user.querySelector('textarea').value = draft.user;
         this.s.promptRevision++; this.touch(false); preview(); saved.textContent = '내장 기본 프롬프트로 초기화했습니다.';
       })), h('details', {}, h('summary', {}, '저장된 템플릿으로 구성한 실제 전송 메시지'), actual)); preview();
@@ -2811,6 +2867,7 @@ export class Workshop {
       body.append(
         this.h('p', { class: 'muted' }, '30만 입력 토큰 규모용: 기본 3,000,000자, 전체 32MiB까지 전송하며 응답 상한은 4MiB입니다. 사용하는 모델·API의 컨텍스트 여유가 필요합니다. 본체 컨텍스트 설정은 자동 변경하지 않습니다.'),
         this.h('label', { class: 'field' }, this.h('span', {}, '화면 테마'), this.select(next.theme, [['system', '시스템 설정 따르기'], ['light', '라이트 모드'], ['dark', '다크 모드']], (v) => next.theme = v, '화면 테마')),
+        this.h('label', { class: 'field' }, this.h('span', {}, 'LLM 응답 형식'), this.select(next.responseFormat, [['hybrid', '안정형 제안 블록 (리스헬퍼 방식 · 권장)'], ['json', '기존 단일 JSON 형식']], (v) => next.responseFormat = v, 'LLM 응답 형식')),
         this.field('LLM 대기 제한 · 초 (10~3,600)', next.timeout, (v) => next.timeout = Number(v), { tag: 'input', type: 'number', min: 10, max: 3600 }),
         this.field('전체 전송 문자 한도 (1,000~10,000,000)', next.maxInputChars, (v) => next.maxInputChars = Number(v), { tag: 'input', type: 'number', min: 1e3, max: MAX_INPUT_CHARS }),
         this.field('대화 기록 전송 턴 수 · 최근 N턴만 보냄 (1~100, 기본 12)', next.historyTurns, (v) => next.historyTurns = Number(v), { tag: 'input', type: 'number', min: HISTORY_TURNS_MIN, max: HISTORY_TURNS_MAX }),
@@ -2831,6 +2888,8 @@ export class Workshop {
       assert(Number.isInteger(next.timeout) && next.timeout >= 10 && next.timeout <= 3600 && Number.isInteger(next.maxInputChars) && next.maxInputChars >= 1e3 && next.maxInputChars <= MAX_INPUT_CHARS, '설정 범위를 확인하세요.');
       assert(Number.isInteger(next.chunkTokens) && next.chunkTokens >= CHUNK_MIN_TOKENS && next.chunkTokens <= CHUNK_MAX_TOKENS && Number.isInteger(next.chunkMax) && next.chunkMax >= 2 && next.chunkMax <= CHUNK_HARD_MAX, '분할 작업 설정 범위를 확인하세요.');
       assert(Number.isInteger(next.historyTurns) && next.historyTurns >= HISTORY_TURNS_MIN && next.historyTurns <= HISTORY_TURNS_MAX, '대화 기록 전송 턴 수 범위를 확인하세요.');
+      if (!VALID_RESPONSE_FORMATS.includes(next.responseFormat)) next.responseFormat = 'hybrid';
+      const rfChanged = next.responseFormat !== this.settings.responseFormat;
       next.chunking = next.chunking !== false;
       next.autoCompact = next.autoCompact === true;
       next.notifyOnComplete = next.notifyOnComplete === true;
@@ -2838,6 +2897,12 @@ export class Workshop {
       next.inputLimitVersion = INPUT_LIMIT_VERSION;
       await this.store('settings', next);
       this.settings = next;
+      if (rfChanged && this.s.promptDrafts) {
+        for (const t of Object.keys(this.s.promptDrafts)) {
+          const d = this.s.promptDrafts[t];
+          if (d && isBuiltinDefaultSystem(t, d.system)) d.system = defaultPrompt(t, { responseFormat: next.responseFormat }).system;
+        }
+      }
       this.applyTheme();
       this.render();
       this.toast('설정을 저장했습니다.');

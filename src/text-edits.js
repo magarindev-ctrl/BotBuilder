@@ -1,30 +1,35 @@
 // Exact text edits against one immutable source. Never execute or normalize code.
-function check(ok, message) { if (!ok) throw new Error(message); }
+function check(ok, message, meta) {
+  if (ok) return;
+  const err = new Error(message);
+  if (meta) Object.assign(err, meta);
+  throw err;
+}
 function shape(value, allowed, label) {
-  check(value && typeof value === 'object' && !Array.isArray(value), label + ': 객체가 필요합니다.');
-  check(Object.keys(value).length === allowed.length && allowed.every(key => Object.hasOwn(value, key)), label + ': 필드를 확인하세요.');
+  check(value && typeof value === 'object' && !Array.isArray(value), label + ': 객체가 필요합니다.', { schemaValidation: true });
+  check(Object.keys(value).length === allowed.length && allowed.every(key => Object.hasOwn(value, key)), label + ': 필드를 확인하세요.', { schemaValidation: true });
 }
 export const isTextEdit = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export function textEditRanges(source, value, label = '부분편집') {
-  check(typeof source === 'string', label + ': 수정할 기존 문자열이 없습니다.');
+  check(typeof source === 'string', label + ': 수정할 기존 문자열이 없습니다.', { schemaValidation: true });
   shape(value, ['edits'], label);
-  check(Array.isArray(value.edits) && value.edits.length > 0 && value.edits.length <= 100, label + ': edits는 1~100개 배열이어야 합니다.');
+  check(Array.isArray(value.edits) && value.edits.length > 0 && value.edits.length <= 100, label + ': edits는 1~100개 배열이어야 합니다.', { schemaValidation: true });
   const ranges = value.edits.map(edit => {
     shape(edit, ['before', 'after'], label);
-    check(typeof edit.before === 'string' && edit.before.length > 0 && typeof edit.after === 'string', label + ': before는 비어 있지 않은 문자열, after는 문자열이어야 합니다.');
+    check(typeof edit.before === 'string' && edit.before.length > 0 && typeof edit.after === 'string', label + ': before는 비어 있지 않은 문자열, after는 문자열이어야 합니다.', { schemaValidation: true });
     const start = source.indexOf(edit.before);
-    check(start !== -1, label + ': 원문과 일치하는 구간이 없습니다. 공백·줄바꿈까지 정확히 복사하세요.');
-    check(source.indexOf(edit.before, start + 1) === -1, label + ': 원문이 여러 곳에 일치합니다. 주변 코드를 더 포함하세요.');
+    check(start !== -1, label + ': 원문과 일치하는 구간이 없습니다. 공백·줄바꿈까지 정확히 복사하세요.', { textMismatch: true });
+    check(source.indexOf(edit.before, start + 1) === -1, label + ': 원문이 여러 곳에 일치합니다. 주변 코드를 더 포함하세요.', { textMismatch: true });
     return { start, end: start + edit.before.length, before: edit.before, after: edit.after };
   }).sort((a, b) => a.start - b.start);
-  for (let i = 1; i < ranges.length; i++) check(ranges[i].start >= ranges[i - 1].end, label + ': 수정 구간이 겹칩니다. 원문 기준의 겹치지 않는 구간으로 합치세요.');
+  for (let i = 1; i < ranges.length; i++) check(ranges[i].start >= ranges[i - 1].end, label + ': 수정 구간이 겹칩니다. 원문 기준의 겹치지 않는 구간으로 합치세요.', { textMismatch: true });
   return ranges;
 }
 
 export function resolveTextValue(source, value, label, existing = true) {
   if (typeof value === 'string') return value;
-  check(existing, label + ': 새 항목은 부분편집 대신 완성 문자열을 사용하세요.');
+  check(existing, label + ': 새 항목은 부분편집 대신 완성 문자열을 사용하세요.', { schemaValidation: true });
   const ranges = textEditRanges(source, value, label);
   let cursor = 0;
   const parts = [];
@@ -93,10 +98,10 @@ export async function reviewTextValue(source, value, label, choose) {
   if (!isTextEdit(value) || typeof source !== 'string') return value;
   // Validate the complete edit structure before offering any approximate match.
   shape(value, ['edits'], label);
-  check(Array.isArray(value.edits) && value.edits.length > 0 && value.edits.length <= 100, 'edits는 1~100개여야 합니다.');
+  check(Array.isArray(value.edits) && value.edits.length > 0 && value.edits.length <= 100, 'edits는 1~100개여야 합니다.', { schemaValidation: true });
   for (const edit of value.edits) {
     shape(edit, ['before', 'after'], label);
-    check(typeof edit.before === 'string' && edit.before.length > 0 && typeof edit.after === 'string', 'before/after 형식 오류');
+    check(typeof edit.before === 'string' && edit.before.length > 0 && typeof edit.after === 'string', 'before/after 형식 오류', { schemaValidation: true });
   }
   try { textEditRanges(source, value, label); return value; } catch {}
   const ranges = [];
@@ -106,12 +111,12 @@ export async function reviewTextValue(source, value, label, choose) {
     if (candidates.length === 1 && candidates[0].kind === '정확히 일치') selected = { ...candidates[0], after: edit.after };
     else selected = await choose({ source, edit, label, candidates });
     if (selected) {
-      check(Number.isInteger(selected.start) && Number.isInteger(selected.end) && selected.start >= 0 && selected.end > selected.start && selected.end <= source.length && typeof selected.after === 'string', '선택 구간이 올바르지 않습니다.');
+      check(Number.isInteger(selected.start) && Number.isInteger(selected.end) && selected.start >= 0 && selected.end > selected.start && selected.end <= source.length && typeof selected.after === 'string', '선택 구간이 올바르지 않습니다.', { textMismatch: true });
       ranges.push(selected);
     }
   }
   ranges.sort((a, b) => a.start - b.start);
-  for (let i = 1; i < ranges.length; i++) check(ranges[i].start >= ranges[i - 1].end, '선택한 수정 구간이 겹칩니다. 더 넓은 한 구간으로 직접 수정해 주세요.');
+  for (let i = 1; i < ranges.length; i++) check(ranges[i].start >= ranges[i - 1].end, '선택한 수정 구간이 겹칩니다. 더 넓은 한 구간으로 직접 수정해 주세요.', { textMismatch: true });
   let result = source;
   for (const range of ranges.slice().reverse()) result = result.slice(0, range.start) + range.after + result.slice(range.end);
   return result;
